@@ -2,10 +2,11 @@
 
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Package } from "lucide-react";
 
 import { useSession } from "@/hooks/useSession";
 import { cn } from "@/lib/utils";
+import { LogoPlip } from "@/components/shell/LogoPlip";
+import { Marca } from "@/components/shell/Marca";
 import { ESTILO_CTA } from "./estilos";
 
 /**
@@ -58,21 +59,9 @@ export function CabecalhoPublico() {
       )}
     >
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
-        <Link href="/" className="group flex items-center gap-2.5" aria-label="quantoCusta, início">
-          {/*
-            Quadrado de tinta, caixa azul.
-
-            Mesma divisão do menu e dos botões de criar: a superfície é neutra e
-            o símbolo carrega a marca. `--brand-on-inverted` e não `--brand`
-            porque o fundo aqui é `--primary`, que inverte com o tema — no
-            escuro este quadrado fica quase branco.
-          */}
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary shadow-xs transition-[rotate] duration-300 group-hover:-rotate-6">
-            <Package className="size-4 text-brand-on-inverted" />
-          </span>
-          <span className="font-heading text-[1.05rem] font-semibold tracking-tight">
-            quantoCusta
-          </span>
+        <Link href="/" className="group flex items-center gap-2.5" aria-label="PLIP, início">
+          <LogoPlip className="size-12 transition-[rotate] duration-300 group-hover:-rotate-6" />
+          <Marca className="text-[1.35rem]" />
         </Link>
 
         <nav aria-label="Seções" className="hidden items-center gap-7 md:flex">

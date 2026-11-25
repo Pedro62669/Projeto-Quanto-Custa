@@ -44,7 +44,7 @@ export function SistemaPorDentro() {
   }> = [
     {
       imagem: calculadora,
-      alt: "A calculadora do quantoCusta: medidas à esquerda, a caixa em 3D no centro e a composição do preço à direita",
+      alt: "A calculadora do PLIP: medidas à esquerda, a caixa em 3D no centro e a composição do preço à direita",
       titulo: "O preço enquanto você digita",
       texto:
         "Medidas, material, quantidade e margem de um lado; a caixa em 3D no centro; o preço e a composição do outro. Mudou uma medida, os três acompanham. É esta tela que a conta nova abre — com uma caixa de exemplo já calculada.",

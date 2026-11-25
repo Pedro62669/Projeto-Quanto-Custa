@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TelaPublica } from "@/components/auth/TelaPublica";
+import { Marca, NOME_POR_EXTENSO } from "@/components/shell/Marca";
 
 import { session } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
@@ -53,8 +54,8 @@ export default function LoginPage() {
     // uma cópia própria dela, e foi a única das quatro telas que ficou para
     // trás quando a moldura mudou — que é exatamente o que cópia faz.
     <TelaPublica
-      titulo="quantoCusta"
-      descricao="Orçamento e precificação de embalagens sob medida"
+      titulo={<Marca className="text-4xl" />}
+      descricao={NOME_POR_EXTENSO}
       rodape={
         /* As duas saídas que faltavam: quem esqueceu a senha ficava sem
            caminho, e quem ainda não tem empresa não tinha por onde criar uma. */

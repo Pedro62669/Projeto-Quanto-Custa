@@ -43,6 +43,15 @@
   --font-heading: var(--font-bricolage), var(--font-sans);
 
   /*
+   * O nome do sistema: Futura.
+   *
+   * O Futura de verdade vem primeiro, para quem o tem instalado — todo Mac e
+   * todo iPhone. Nos outros sistemas entra o Jost, que é baixado junto com o
+   * site e desenha as mesmas letras geométricas.
+   */
+  --font-marca: Futura, "Futura PT", var(--font-jost), var(--font-sans);
+
+  /*
    * Sombras em duas camadas: uma curta e nítida (a borda que separa o cartão
    * do fundo) e uma longa e difusa (a altura). Uma sombra só, forte, é o que
    * faz interface parecer de 2015.

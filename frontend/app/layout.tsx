@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Geist, Geist_Mono } from "next/font/google";
+import { Bricolage_Grotesque, Geist, Geist_Mono, Jost } from "next/font/google";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
@@ -32,6 +32,22 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+/**
+ * Jost: a reserva do Futura no nome do sistema (ver `<Marca />`).
+ *
+ * O Futura é fonte comercial — embuti-la no site exige licença de webfont. O
+ * Jost é uma releitura livre dele, com as mesmas proporções geométricas, e é o
+ * que aparece onde o Futura não está instalado (Windows, Linux, Android).
+ * Itálico incluído porque o logotipo é oblíquo: sem o arquivo itálico o
+ * navegador inclinaria a regular na marra, e a letra sai torta em vez de
+ * desenhada inclinada.
+ */
+const jost = Jost({
+  variable: "--font-jost",
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+});
+
 const bricolage = Bricolage_Grotesque({
   variable: "--font-bricolage",
   subsets: ["latin"],
@@ -39,7 +55,7 @@ const bricolage = Bricolage_Grotesque({
 });
 
 export const metadata: Metadata = {
-  title: "quantoCusta — Orçamento de embalagens",
+  title: "PLIP — Orçamento de embalagens",
   description:
     "Dimensione, precifique e visualize embalagens sob medida em tempo real.",
 };
@@ -52,7 +68,7 @@ export default function RootLayout({
   return (
     <html
       lang="pt-BR"
-      className={`${geist.variable} ${geistMono.variable} ${bricolage.variable} h-full antialiased`}
+      className={`${geist.variable} ${geistMono.variable} ${bricolage.variable} ${jost.variable} h-full antialiased`}
     >
       {/*
         `suppressHydrationWarning` por causa das EXTENSÕES do navegador, não de

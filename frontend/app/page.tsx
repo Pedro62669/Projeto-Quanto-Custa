@@ -9,7 +9,6 @@ import {
   Clock,
   FileText,
   Grid2x2,
-  Package,
   Scissors,
   ShieldCheck,
   TrendingUp,
@@ -36,6 +35,8 @@ import {
   ESTILO_CTA_SECUNDARIO,
   ESTILO_SOBRETITULO,
 } from "@/components/landing/estilos";
+import { LogoPlip } from "@/components/shell/LogoPlip";
+import { Marca, NOME_POR_EXTENSO } from "@/components/shell/Marca";
 import { buscarVitrine } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -64,11 +65,11 @@ const atraso = (ms: number) => ({ "--atraso": `${ms}ms` }) as CSSProperties;
  * desmontou.
  */
 export const metadata: Metadata = {
-  title: "quantoCusta — Precificação e orçamento para cartonagem",
+  title: "PLIP — Precificação e orçamento para cartonagem",
   description:
     "Calcule o preço de caixas rígidas com o seu papelão, o seu custo de hora e a perda real do corte. Proposta em PDF, plano de corte e financeiro no mesmo lugar.",
   openGraph: {
-    title: "quantoCusta — Precificação para cartonagem",
+    title: "PLIP — Precificação para cartonagem",
     description:
       "Do desenho da caixa ao preço fechado, com a perda real da chapa e o custo da sua hora de trabalho.",
     type: "website",
@@ -766,11 +767,11 @@ function Rodape() {
   return (
     <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-5 px-5 py-10 text-sm text-muted-foreground">
       <div className="flex items-center gap-3">
-        <span className="flex size-7 items-center justify-center rounded-lg bg-primary">
-          <Package className="size-3.5 text-brand-on-inverted" aria-hidden />
-        </span>
+        <LogoPlip className="size-8" />
         <p>
-          <span className="font-heading font-semibold text-foreground">quantoCusta</span>
+          <Marca className="text-foreground" />
+          <span className="mx-2 text-border">·</span>
+          {NOME_POR_EXTENSO}
           <span className="mx-2 text-border">·</span>© {new Date().getFullYear()}
         </p>
       </div>

@@ -4,7 +4,7 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronDown, CloudOff, LogOut, Menu, Package } from "lucide-react";
+import { ChevronDown, CloudOff, LogOut, Menu } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +26,7 @@ import {
 import { session } from "@/lib/auth";
 import { useOnline } from "@/hooks/useOnline";
 import { useAccount, selectCompanyName } from "@/store/useAccount";
+import { LogoPlip } from "./LogoPlip";
 import { Sidebar } from "./Sidebar";
 
 /**
@@ -89,21 +90,21 @@ export function AppHeader() {
         {/*
           A marca, como atalho para o painel.
 
-          Mesmo quadrado da página de vendas e do login — tinta com a caixa
-          azul. É a única assinatura do produto dentro do sistema; o texto ao
-          lado é da EMPRESA, e é ele que a pessoa lê.
+          A mesma caixa da página de vendas e do login. É a única assinatura
+          do produto dentro do sistema; o texto ao lado é da EMPRESA, e é ele
+          que a pessoa lê.
         */}
         <Link
           href="/painel"
           aria-label="Painel inicial"
-          className="hidden size-8 shrink-0 items-center justify-center rounded-lg bg-primary shadow-xs transition-[rotate] duration-300 hover:-rotate-6 sm:flex"
+          className="hidden shrink-0 transition-[rotate] duration-300 hover:-rotate-6 sm:block"
         >
-          <Package className="size-4 text-brand-on-inverted" />
+          <LogoPlip className="size-10" />
         </Link>
 
         <div className="min-w-0">
           <h1 className="truncate text-sm font-semibold">
-            {empresa ?? "quantoCusta"}
+            {empresa ?? "PLIP"}
           </h1>
           <p className="truncate text-xs text-muted-foreground">
             Orçamento e controle de cartonagem

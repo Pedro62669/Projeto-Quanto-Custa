@@ -1,4 +1,6 @@
-# quantoCusta
+# PLIP
+
+**Plataforma de Layout Inteligente para Processos** — orçamento e precificação para cartonagem.
 
 Sistema SaaS de orçamento e precificação de embalagens sob medida.
 

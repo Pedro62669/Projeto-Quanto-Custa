@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { Package } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { LogoPlip } from "@/components/shell/LogoPlip";
 
 /**
  * Moldura das telas sem sessão.
@@ -20,7 +20,8 @@ export function TelaPublica({
   rodape,
   largura = "max-w-sm",
 }: {
-  titulo: string;
+  /** Texto, ou o próprio logotipo (`<Marca />`) na tela de login. */
+  titulo: React.ReactNode;
   descricao?: string;
   children: React.ReactNode;
   rodape?: React.ReactNode;
@@ -42,14 +43,14 @@ export function TelaPublica({
 
       <div className={`entra relative w-full space-y-6 ${largura}`}>
         <header className="space-y-2 text-center">
-          {/* Quadrado de tinta, caixa azul — a logo, igual em todo lugar. Leva
-              à página de vendas: quem chegou aqui por engano tem como voltar. */}
+          {/* A logo, igual em todo lugar. Leva à página de vendas: quem chegou
+              aqui por engano tem como voltar. */}
           <Link
             href="/"
-            className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-primary shadow-elevado transition-[rotate] duration-300 hover:-rotate-6"
-            aria-label="quantoCusta, início"
+            className="mx-auto block w-fit transition-[rotate] duration-300 hover:-rotate-6"
+            aria-label="PLIP, início"
           >
-            <Package className="size-6 text-brand-on-inverted" />
+            <LogoPlip className="size-44" destaque />
           </Link>
           <h1 className="pt-2 text-2xl font-semibold tracking-tight">{titulo}</h1>
           {descricao && <p className="text-sm text-muted-foreground">{descricao}</p>}

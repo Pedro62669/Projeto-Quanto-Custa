@@ -141,7 +141,7 @@ export function CaixaNoHeroi() {
       */}
       <Image
         src={poster}
-        alt="Caixa rígida de tampa solta, vista em três quartos, desenhada em 3D pelo quantoCusta"
+        alt="Caixa rígida de tampa solta, vista em três quartos, desenhada em 3D pelo PLIP"
         priority
         sizes="(min-width: 1024px) 560px, 100vw"
         className={`absolute inset-0 size-full object-contain transition-opacity duration-500 ${
