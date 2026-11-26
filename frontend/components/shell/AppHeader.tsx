@@ -26,7 +26,7 @@ import {
 import { session } from "@/lib/auth";
 import { useOnline } from "@/hooks/useOnline";
 import { useAccount, selectCompanyName } from "@/store/useAccount";
-import { LogoPlip } from "./LogoPlip";
+import { Marca } from "./Marca";
 import { Sidebar } from "./Sidebar";
 
 /**
@@ -90,16 +90,16 @@ export function AppHeader() {
         {/*
           A marca, como atalho para o painel.
 
-          A mesma caixa da página de vendas e do login. É a única assinatura
+          O mesmo nome da página de vendas e do login. É a única assinatura
           do produto dentro do sistema; o texto ao lado é da EMPRESA, e é ele
-          que a pessoa lê.
+          que a pessoa lê. O traço vertical separa um do outro.
         */}
         <Link
           href="/painel"
           aria-label="Painel inicial"
-          className="hidden shrink-0 transition-[rotate] duration-300 hover:-rotate-6 sm:block"
+          className="hidden shrink-0 border-r border-border pr-3 sm:block"
         >
-          <LogoPlip className="size-10" />
+          <Marca className="text-xl leading-none" />
         </Link>
 
         <div className="min-w-0">

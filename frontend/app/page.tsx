@@ -35,7 +35,6 @@ import {
   ESTILO_CTA_SECUNDARIO,
   ESTILO_SOBRETITULO,
 } from "@/components/landing/estilos";
-import { LogoPlip } from "@/components/shell/LogoPlip";
 import { Marca, NOME_POR_EXTENSO } from "@/components/shell/Marca";
 import { buscarVitrine } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -766,8 +765,7 @@ function Fechamento() {
 function Rodape() {
   return (
     <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-5 px-5 py-10 text-sm text-muted-foreground">
-      <div className="flex items-center gap-3">
-        <LogoPlip className="size-8" />
+      <div>
         <p>
           <Marca className="text-foreground" />
           <span className="mx-2 text-border">·</span>

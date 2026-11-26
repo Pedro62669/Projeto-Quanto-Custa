@@ -5,7 +5,6 @@ import Link from "next/link";
 
 import { useSession } from "@/hooks/useSession";
 import { cn } from "@/lib/utils";
-import { LogoPlip } from "@/components/shell/LogoPlip";
 import { Marca } from "@/components/shell/Marca";
 import { ESTILO_CTA } from "./estilos";
 
@@ -59,9 +58,8 @@ export function CabecalhoPublico() {
       )}
     >
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
-        <Link href="/" className="group flex items-center gap-2.5" aria-label="PLIP, início">
-          <LogoPlip className="size-12 transition-[rotate] duration-300 group-hover:-rotate-6" />
-          <Marca className="text-[1.35rem]" />
+        <Link href="/" aria-label="PLIP, início">
+          <Marca className="text-[1.75rem] leading-none sm:text-[2rem]" />
         </Link>
 
         <nav aria-label="Seções" className="hidden items-center gap-7 md:flex">

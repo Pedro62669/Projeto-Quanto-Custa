@@ -3,7 +3,7 @@
 import Link from "next/link";
 
 import { Card, CardContent } from "@/components/ui/card";
-import { LogoPlip } from "@/components/shell/LogoPlip";
+import { Marca } from "@/components/shell/Marca";
 
 /**
  * Moldura das telas sem sessão.
@@ -43,14 +43,10 @@ export function TelaPublica({
 
       <div className={`entra relative w-full space-y-6 ${largura}`}>
         <header className="space-y-2 text-center">
-          {/* A logo, igual em todo lugar. Leva à página de vendas: quem chegou
+          {/* O nome, igual em todo lugar. Leva à página de vendas: quem chegou
               aqui por engano tem como voltar. */}
-          <Link
-            href="/"
-            className="mx-auto block w-fit transition-[rotate] duration-300 hover:-rotate-6"
-            aria-label="PLIP, início"
-          >
-            <LogoPlip className="size-44" destaque />
+          <Link href="/" className="mx-auto block w-fit" aria-label="PLIP, início">
+            <Marca className="text-5xl" />
           </Link>
           <h1 className="pt-2 text-2xl font-semibold tracking-tight">{titulo}</h1>
           {descricao && <p className="text-sm text-muted-foreground">{descricao}</p>}
