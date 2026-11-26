@@ -13,7 +13,7 @@ import type { Vitrine } from "./types";
  * e ainda pisca na tela), mas continua vindo do servidor — mudar a mensalidade
  * no enum PHP atualiza o site sozinho dentro de uma hora, sem novo build.
  */
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001/api";
 
 export async function buscarVitrine(): Promise<Vitrine | null> {
   try {

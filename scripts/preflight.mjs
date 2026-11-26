@@ -13,7 +13,7 @@ import { createServer } from "node:net";
 import { execSync } from "node:child_process";
 
 const PORTAS = [
-  { porta: 8000, servico: "API (Laravel)" },
+  { porta: 8001, servico: "API (Laravel)" },
   { porta: 3000, servico: "Frontend (Next.js)" },
 ];
 
@@ -98,7 +98,7 @@ console.error(
 if (pids.length > 0) {
   console.error(`Para liberar:  ${YELLOW}kill ${pids.join(" ")}${RESET}`);
 } else {
-  console.error(`Para investigar:  ${YELLOW}ss -ltnp | grep -E ':3000|:8000'${RESET}`);
+  console.error(`Para investigar:  ${YELLOW}ss -ltnp | grep -E ':3000|:8001'${RESET}`);
 }
 
 console.error("");

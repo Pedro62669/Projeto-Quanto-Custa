@@ -6,7 +6,7 @@
  * o 401 derruba a sessão uma vez só, em vez de repetido em cada chamador.
  */
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001/api";
 
 /**
  * Chave do token no localStorage. Definida aqui, e não em auth.ts, porque este

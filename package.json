@@ -7,7 +7,7 @@
   "scripts": {
     "predev": "node scripts/preflight.mjs",
     "dev": "concurrently --names \"api,web\" --prefix-colors \"magenta,cyan\" --kill-others \"npm:dev:api\" \"npm:dev:web\"",
-    "dev:api": "cd backend && php artisan serve --port=8000",
+    "dev:api": "cd backend && php artisan serve --port=8001",
     "dev:web": "npm --prefix frontend run dev",
 
     "build": "npm --prefix frontend run build",

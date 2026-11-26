@@ -29,7 +29,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
-const API = process.env.E2E_API_URL ?? "http://localhost:8000/api";
+const API = process.env.E2E_API_URL ?? "http://localhost:8001/api";
 const EMAIL = process.env.E2E_EMAIL ?? "admin@quantocusta.local";
 const SENHA = process.env.E2E_PASSWORD ?? "admin123";
 
