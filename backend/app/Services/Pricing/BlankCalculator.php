@@ -83,100 +83,15 @@ final class BlankCalculator
      */
     private const MAGNET_WRAP_UNDER_RATIO = 0.25;
 
-    /**
-     * Pad de assentamento do ímã na ponta da aba, em mm.
-     *
-     * ⚠️  Espelha MAGNET_PAD_MM em frontend/lib/pricing/engine.ts.
-     *
-     * A aba do fecho magnético não para na altura da parede: ela avança sobre a
-     * FACE FRONTAL para que o ímã dela encontre o par embutido no berço. Esses
-     * 12mm são a área de encontro — sem eles os ímãs ficariam na quina, onde a
-     * força de atração é mínima e a caixa abre sozinha.
-     *
-     * É também o que separa esta aba da aba de fechamento do livro, que apenas
-     * cobre a parede e se recolhe por atrito. Uma medida em MILÍMETROS, e não
-     * em múltiplos de espessura, porque o ímã tem tamanho próprio: um papelão
-     * mais fino não faz o ímã encolher.
-     */
-    private const MAGNET_PAD_MM = 12.0;
-
-    /*
-     * As razões da faca da mailer.
-     *
-     * ⚠️  Espelham as constantes MAILER_* de frontend/lib/pricing/engine.ts, de
-     * onde o renderizador 3D também as lê. Uma mailer não tem medidas de tampa
-     * no formulário: estas frações SÃO o modelo. Alterar aqui sem alterar lá
-     * faz o preview desenhar uma peça e o orçamento cobrar outra.
-     *
-     * Todas saem de mailer/box-mailer.blend, a peça que o cliente modelou — as
-     * medidas foram tiradas do glTF exportado, painel a painel, e NÃO do
-     * mailer.py ao lado dele. A distinção custou caro para aparecer: o script
-     * no disco é uma versão anterior do modelo, e nele a língua tem 70 onde a
-     * peça real tem 84,5 e a barbatana 20×28 onde a real tem 31,8×38,8. Quem
-     * for conferir, meça o .blend (ou o .glb), nunca o .py.
-     *
-     * Lá as medidas são fixas, porque o modelo é UMA caixa (300×250, parede
-     * 81,5, papelão 3); aqui viram razões, senão a caixa não redimensiona —
-     * numa 100×300×100 as abas de 60mm se atravessam no meio do fundo.
-     */
-
-    /** Avanço das abas laterais das paredes, em fração da profundidade (60/250). */
-    private const MAILER_TAB_RATIO = 0.24;
-
-    /**
-     * Abas laterais da tampa, em fração da altura de parede (70/81,5).
-     *
-     * Descem por DENTRO, encostando na parede interna do rolo, e por isso param
-     * antes do piso. A língua não usa esta razão: ela desce por fora e é
-     * medida à parte (parede inteira mais uma espessura).
-     */
-    private const MAILER_LID_FLAP_RATIO = 0.86;
-
-    /**
-     * Trecho da tampa que a aba lateral ocupa, em fração do comprimento dela.
-     *
-     * Medido no modelo: a aba vai de 5 a 209 numa tampa de 253. Começa depois
-     * da parede traseira e PARA ANTES da barbatana — as duas descem no mesmo
-     * plano, e sobrepô-las é o que impede a trava de fechar.
-     */
-    private const MAILER_LID_FLAP_START_RATIO = 0.02;
-
-    private const MAILER_LID_FLAP_END_RATIO = 0.826;
-
-    /**
-     * Lingueta que prende o rolo ao fundo, em fração da altura e da largura.
-     *
-     * Vale o MENOR dos dois: precisa caber na fenda (que fica a uma lingueta da
-     * borda do fundo) e não pode passar do alcance da parede interna. Na caixa
-     * do script as duas dão 18.
-     */
-    private const MAILER_LOCK_HEIGHT_RATIO = 0.22;
-
-    private const MAILER_LOCK_WIDTH_RATIO = 0.06;
-
-    /** Fendas do fundo: centro e comprimento, em fração da profundidade. */
-    private const MAILER_SLOT_CENTER_RATIO = 0.29;
-
-    private const MAILER_SLOT_LENGTH_RATIO = 0.22;
-
-    /**
-     * Avanço da barbatana, em fração do avanço da aba da parede (31,8/60).
-     *
-     * É a profundidade que ela entra no BOLSO — o vão entre a aba da parede
-     * frontal e a parede interna do rolo. Quem limita é a aba: passar dela é
-     * sair pelo outro lado do bolso, e a trava deixa de existir.
-     */
-    private const MAILER_FIN_OUT_RATIO = 0.53;
-
-    /** Faixa que a barbatana ocupa ao longo da língua (38,8/84,5). */
-    private const MAILER_FIN_BAND_RATIO = 0.459;
-
-    /** Chanfro da ponta dianteira da aba da tampa, em fração da queda DELA (18 e 25 de 70). */
-    private const MAILER_LID_FLAP_CHAMFER_X = 0.26;
-
-    private const MAILER_LID_FLAP_CHAMFER_Y = 0.36;
-
     private const MM2_PER_M2 = 1_000_000.0;
+
+    /**
+     * Pescoço sugerido, em fração da altura informada.
+     *
+     * Uma faixa estreita: o pescoço é detalhe de desenho, e alto demais faz a
+     * caixa parecer que não fechou. O usuário ajusta à vontade.
+     */
+    private const NECK_HEIGHT_RATIO = 0.15;
 
     /**
      * @param  float  $thicknessMm  Espessura do material. Cada dobra "consome"
@@ -186,6 +101,18 @@ final class BlankCalculator
      */
     public function __construct(
         private readonly float $thicknessMm = 0.0,
+
+        /**
+         * Altura total do colarinho, em mm — só na caixa com colarinho.
+         * Null é automático: até o teto da tampa. Ver collarLayout().
+         */
+        private readonly ?float $collarHeightMm = null,
+
+        /**
+         * Altura do pescoço à mostra, em mm — só na caixa com pescoço.
+         * Null é automático: NECK_HEIGHT_RATIO da altura.
+         */
+        private readonly ?float $neckHeightMm = null,
     ) {}
 
     /**
@@ -247,11 +174,8 @@ final class BlankCalculator
                 $lidMm ?? $this->defaultLidDimensions($model, $widthMm, $heightMm, $depthMm),
             ),
 
-            // Luva: cinta fechada ao redor do produto, sem topo nem fundo.
-            BoxModel::Sleeve => [
-                'width' => 2 * ($widthMm + $depthMm) + self::GLUE_FLAP_MM + 4 * $t,
-                'height' => $heightMm,
-            ],
+            // Caixa luva: gaveta + luva aberta nas duas pontas.
+            BoxModel::Sleeve => $this->luvaComGavetaBlank($widthMm, $heightMm, $depthMm, $t, fundoFechado: false),
 
             // Saco/envelope com fole: frente + verso + fundo sanfonado + selagem.
             BoxModel::Pouch => [
@@ -259,15 +183,25 @@ final class BlankCalculator
                 'height' => 2 * $heightMm + $depthMm + 2 * self::SEAL_MM,
             ],
 
-            // Caixa gaveta: luva externa + gaveta interna, duas peças.
-            BoxModel::Drawer => $this->drawerBlank($widthMm, $heightMm, $depthMm, $t),
-
-            // Mailer box: peça única die-cut, tampa articulada, sem cola.
-            BoxModel::Mailer => $this->mailerBlank($widthMm, $heightMm, $depthMm, $t),
+            // Caixa gaveta: a mesma peça, com o fundo da luva fechado.
+            BoxModel::Drawer => $this->luvaComGavetaBlank($widthMm, $heightMm, $depthMm, $t, fundoFechado: true),
 
             // Cartonagem rígida: o blank aqui é o do PAPELÃO CINZA. O
             // revestimento tem área própria — ver wrapAreaInSquareMeters().
             BoxModel::RigidTelescopic => $this->rigidTelescopicBlank(
+                $widthMm,
+                $heightMm,
+                $depthMm,
+                $t,
+                $lidMm ?? $this->defaultLidDimensions($model, $widthMm, $heightMm, $depthMm),
+            ),
+
+            // Colarinho e pescoço: base, tampa e o colarinho entre as duas.
+            BoxModel::RigidCollar,
+            BoxModel::RigidNeck,
+            BoxModel::RigidRoundCollar,
+            BoxModel::RigidRoundNeck => $this->rigidCollarBlank(
+                $model,
                 $widthMm,
                 $heightMm,
                 $depthMm,
@@ -328,10 +262,26 @@ final class BlankCalculator
         // valores diferentes produziria uma tampa oval.
         $depthBase = $model->isCylindrical() ? $widthMm : $depthMm;
 
+        /*
+         * No colarinho a tampa encaixa por fora do COLARINHO, e não da base —
+         * e a folga dá na mesma conta, porque o colarinho tem a medida interna
+         * mais as duas paredes dele. A diferença é a altura: base e tampa
+         * dividem a caixa fechada ao meio, como nas fotos do modelo — e, com
+         * pescoço, dividem o que sobra depois dele.
+         *
+         * A caixa fechada tem o vão mais TRÊS espessuras: o fundo da base, o
+         * fundo do colarinho e o teto da tampa.
+         */
+        $altura = match (true) {
+            $model->isNeck() => ($heightMm + 3 * $t - self::NECK_HEIGHT_RATIO * $heightMm) / 2,
+            $model->isCollar() => ($heightMm + 3 * $t) / 2,
+            default => $heightMm * self::LID_HEIGHT_RATIO,
+        };
+
         return [
             'width' => $widthMm + $folga,
             'depth' => $depthBase + $folga,
-            'height' => $heightMm * self::LID_HEIGHT_RATIO,
+            'height' => $altura,
         ];
     }
 
@@ -395,6 +345,23 @@ final class BlankCalculator
 
         $lid = $lidMm ?? $this->defaultLidDimensions($model, $widthMm, $heightMm, $depthMm);
 
+        /*
+         * Colarinho: só base e tampa aqui. O revestimento do colarinho tem área
+         * própria (collarWrapAreaInSquareMeters) porque pode ser OUTRO material,
+         * e somá-lo aqui o cobraria pelo preço do papel da caixa.
+         */
+        if ($model->isCollar()) {
+            $l = $this->collarLayout($model, $widthMm, $heightMm, $depthMm, $t, $lid);
+
+            $area = $model->isCylindrical()
+                ? $this->roundWrapPiece($l['baseW'], $l['baseH'], $t)
+                    + $this->roundWrapPiece($lid['width'], $lid['height'], $t)
+                : $this->rigidWrapPanel($l['baseW'], $l['baseH'], $l['baseD'], $t)
+                    + $this->rigidWrapPanel($lid['width'], $lid['height'], $lid['depth'], $t);
+
+            return $area / self::MM2_PER_M2;
+        }
+
         $area = $this->rigidWrapPanel($widthMm, $heightMm, $depthMm, $t)
             + $this->rigidWrapPanel($lid['width'], $lid['height'], $lid['depth'], $t);
 
@@ -435,6 +402,241 @@ final class BlankCalculator
             'width' => $width,
             'height' => $totalArea / $width,
         ];
+    }
+
+    /**
+     * Área do revestimento do COLARINHO, em m² — zero fora da família.
+     *
+     * O colarinho aparece por dentro e por fora quando a tampa sai, então o
+     * papel cobre a face de fora, passa por cima da borda e desce pela de
+     * dentro (duas alturas e uma espessura, pela volta inteira mais a emenda)
+     * — e ainda forra o fundo dele, que é o que se vê ao abrir.
+     *
+     * Separada de wrapAreaInSquareMeters() porque o colarinho costuma ser de
+     * OUTRO material (veludo, camurça), cobrado pelo preço dele.
+     *
+     * @param  array{width: float, depth: float, height: float}|null  $lidMm
+     */
+    public function collarWrapAreaInSquareMeters(
+        BoxModel $model,
+        float $widthMm,
+        float $heightMm,
+        float $depthMm,
+        ?array $lidMm = null,
+    ): float {
+        if (! $model->isCollar()) {
+            return 0.0;
+        }
+
+        $t = $this->thicknessMm;
+        $lid = $lidMm ?? $this->defaultLidDimensions($model, $widthMm, $heightMm, $depthMm);
+        $l = $this->collarLayout($model, $widthMm, $heightMm, $depthMm, $t, $lid);
+
+        /*
+         * Na redonda, a volta é a CIRCUNFERÊNCIA de fora do colarinho, e o forro
+         * do fundo é um disco — cobrado pelo quadrado de onde é recortado, como
+         * todo disco deste motor (ver tubeBlank()).
+         */
+        $volta = $model->isCylindrical()
+            ? M_PI * $l['collarW']
+            : 2 * ($l['collarW'] + $l['collarD']);
+
+        $faixa = ($volta + self::TURN_IN_MM) * (2 * $l['collarH'] + $t);
+        $fundo = $model->isCylindrical() ? $widthMm ** 2 : $widthMm * $depthMm;
+
+        return ($faixa + $fundo) / self::MM2_PER_M2;
+    }
+
+    /**
+     * Geometria da família do colarinho, em mm — fonte única do preço, do
+     * gabarito de corte e do 3D.
+     *
+     * ⚠️  Espelha collarLayout() em frontend/lib/pricing/engine.ts.
+     *
+     * As medidas informadas são as INTERNAS: o vão dentro do colarinho, do
+     * fundo dele ao teto da tampa. De dentro para fora:
+     *
+     *   colarinho — bandeja de fundo e quatro paredes, com a medida interna
+     *               mais as duas paredes dele por fora (collarW × collarD).
+     *               Assenta no fundo da base;
+     *   tampa     — encaixa por fora do colarinho, com folga (ver
+     *               defaultLidDimensions);
+     *   base      — MESMA seção da tampa: fechadas, as paredes alinham. A base
+     *               acompanha a tampa até quando o usuário muda a medida dela.
+     *
+     * Na altura, a caixa fechada é o vão mais três espessuras (fundo da base,
+     * fundo do colarinho, teto da tampa), e ela se divide em base, pescoço e
+     * tampa:
+     *
+     *   colarinho — a tampa desce até a base (pescoço zero). O colarinho vai
+     *               até o teto da tampa, ou menos se o usuário pedir — mas
+     *               precisa passar da borda da base, que é onde a tampa encaixa;
+     *   pescoço   — a tampa pousa no TOPO do colarinho, que por isso sempre vai
+     *               até o teto. Entre a tampa e a base fica o pescoço à mostra.
+     *
+     * Qualquer combinação que não feche — tampa sem base embaixo, colarinho que
+     * não alcança a tampa ou que a atravessa — é recusada com a explicação, em
+     * vez de virar um preço de peça que não existe.
+     *
+     * @param  array{width: float, depth: float, height: float}  $lid
+     * @return array{collarW: float, collarD: float, collarH: float, baseW: float, baseD: float, baseH: float, neckH: float}
+     */
+    public function collarLayout(BoxModel $model, float $w, float $h, float $d, float $t, array $lid): array
+    {
+        // Na redonda a largura é o diâmetro, e a profundidade não existe.
+        if ($model->isCylindrical()) {
+            $d = $w;
+        }
+
+        $fechada = $h + 3 * $t;
+
+        // Até o teto da tampa: o fundo do colarinho mais o vão.
+        $ateOTeto = $h + $t;
+
+        if ($model->isNeck()) {
+            $pescoco = $this->neckHeightMm ?? self::NECK_HEIGHT_RATIO * $h;
+            $colarinho = $ateOTeto;
+
+            if ($pescoco <= 0) {
+                throw new \DomainException(
+                    'Na caixa com pescoço, o pescoço precisa ter altura. Sem ele, use a caixa com colarinho.'
+                );
+            }
+        } else {
+            $pescoco = 0.0;
+            $colarinho = $this->collarHeightMm ?? $ateOTeto;
+
+            if ($colarinho > $ateOTeto + 0.001) {
+                throw new \DomainException(sprintf(
+                    'O colarinho (%s mm) não cabe na caixa fechada: até o teto da tampa são %s mm. '
+                    .'Diminua a altura do colarinho.',
+                    round($colarinho, 1),
+                    round($ateOTeto, 1),
+                ));
+            }
+        }
+
+        $baseH = $fechada - $lid['height'] - $pescoco;
+
+        if ($baseH <= $t) {
+            throw new \DomainException(sprintf(
+                'A tampa (%s mm)%s não deixa base para segurar o colarinho: a caixa fechada tem %s mm. '
+                .'Diminua a altura da tampa%s.',
+                round($lid['height'], 1),
+                $pescoco > 0 ? ' e o pescoço ('.round($pescoco, 1).' mm)' : '',
+                round($fechada, 1),
+                $pescoco > 0 ? ' ou a do pescoço' : '',
+            ));
+        }
+
+        // O colarinho assenta no fundo da base: o topo dele fica a uma
+        // espessura mais a altura dele. Precisa passar da borda da base.
+        if ($t + $colarinho <= $baseH) {
+            throw new \DomainException(sprintf(
+                'O colarinho (%s mm) não passa da borda da base (%s mm): a tampa não teria onde '
+                .'encaixar. Aumente a altura do colarinho ou diminua a da base, subindo a tampa.',
+                round($colarinho, 1),
+                round($baseH - $t, 1),
+            ));
+        }
+
+        return [
+            'collarW' => $w + 2 * $t,
+            'collarD' => $d + 2 * $t,
+            'collarH' => $colarinho,
+            'baseW' => $lid['width'],
+            'baseD' => $lid['depth'],
+            'baseH' => $baseH,
+            'neckH' => $pescoco,
+        ];
+    }
+
+    /**
+     * Família do colarinho = base + tampa + colarinho, tudo em papelão cinza.
+     *
+     * As três peças são a mesma cruz da tampa solta — fundo com as quatro
+     * paredes ao redor —, cada uma com a sua medida. Base e tampa têm a mesma
+     * seção; o colarinho tem a medida interna e a altura dele.
+     *
+     * @param  array{width: float, depth: float, height: float}  $lid
+     * @return array{width: float, height: float}
+     */
+    private function rigidCollarBlank(BoxModel $model, float $w, float $h, float $d, float $t, array $lid): array
+    {
+        $l = $this->collarLayout($model, $w, $h, $d, $t, $lid);
+
+        /*
+         * Redonda: as três peças são COPOS — corpo de cinza enrolado e disco.
+         * A soma das áreas no retângulo equivalente, com a largura do corpo
+         * mais comprido, como nas outras peças de várias partes.
+         */
+        if ($model->isCylindrical()) {
+            $pecas = [
+                $this->roundCup($l['baseW'], $l['baseH'], $t),
+                $this->roundCup($lid['width'], $lid['height'], $t),
+                $this->roundCup($w, $l['collarH'], $t),
+            ];
+
+            $totalArea = array_sum(array_column($pecas, 'area'));
+            $width = max(array_column($pecas, 'corpo'));
+
+            return [
+                'width' => $width,
+                'height' => $totalArea / $width,
+            ];
+        }
+
+        $baseW = $l['baseW'] + 2 * $l['baseH'] + 2 * $t + self::RIGID_TRIM_MM;
+        $baseH = $l['baseD'] + 2 * $l['baseH'] + 2 * $t + self::RIGID_TRIM_MM;
+
+        $lidW = $lid['width'] + 2 * $lid['height'] + 2 * $t + self::RIGID_TRIM_MM;
+        $lidH = $lid['depth'] + 2 * $lid['height'] + 2 * $t + self::RIGID_TRIM_MM;
+
+        $colarW = $w + 2 * $l['collarH'] + 2 * $t + self::RIGID_TRIM_MM;
+        $colarH = $d + 2 * $l['collarH'] + 2 * $t + self::RIGID_TRIM_MM;
+
+        $totalArea = ($baseW * $baseH) + ($lidW * $lidH) + ($colarW * $colarH);
+        $width = max($baseW, $lidW, $colarW);
+
+        return [
+            'width' => $width,
+            'height' => $totalArea / $width,
+        ];
+    }
+
+    /**
+     * Um copo de cinza: corpo enrolado e disco, com o diâmetro interno dado.
+     *
+     * O corpo é planificado pela circunferência da linha média da parede, mais
+     * o refile de quem acerta a emenda — a mesma decisão do tubo. O disco fica
+     * DENTRO do corpo (tem o diâmetro interno) e é cobrado pelo quadrado de
+     * onde é recortado.
+     *
+     * @return array{corpo: float, area: float}
+     */
+    public function roundCup(float $diametroInterno, float $altura, float $t): array
+    {
+        $corpo = M_PI * ($diametroInterno + $t) + self::RIGID_TRIM_MM;
+
+        return [
+            'corpo' => $corpo,
+            'area' => $corpo * $altura + $diametroInterno ** 2,
+        ];
+    }
+
+    /**
+     * Revestimento de um copo redondo, em mm².
+     *
+     * A tira cobre a parede por fora e vira nas duas bordas (para dentro em
+     * cima, por baixo do fundo), com uma virada de emenda na volta; o disco
+     * cobre o fundo por fora. É a versão redonda de rigidWrapPanel().
+     */
+    public function roundWrapPiece(float $diametroInterno, float $altura, float $t): float
+    {
+        $tira = (M_PI * ($diametroInterno + 2 * $t) + self::TURN_IN_MM)
+            * ($altura + 2 * self::TURN_IN_MM);
+
+        return $tira + ($diametroInterno + 2 * $t) ** 2;
     }
 
     /**
@@ -480,15 +682,24 @@ final class BlankCalculator
         /*
          * Aba do fecho magnético — a assinatura da família ímã.
          *
-         * Ela desce da tampa sobre a parede frontal, então precisa vencer a
-         * altura do berço mais a espessura da própria tampa. A variação
-         * envolvente vai além: dobra sob o fundo, e o quanto ela avança é o que
-         * a separa das outras duas.
+         * Ela desce da tampa e cobre a FRENTE INTEIRA da caixa fechada: a mesma
+         * altura da lombada, que faz o mesmo na traseira. Para rente ao fundo —
+         * os ímãs dela encontram os da parede pela face frontal, e não precisam
+         * de aba sobrando para isso.
+         *
+         * Já houve aqui um acréscimo de 12mm "de assentamento do ímã". Ele fazia
+         * a aba passar do fundo e pender abaixo da caixa fechada — no 3D e na
+         * peça cortada —, e cobrava papelão e papel de uma sobra que ninguém
+         * quer ver na caixa.
+         *
+         * A variação envolvente vai além: contorna a quina da contracapa (uma
+         * espessura) e dobra sob o fundo. O quanto ela avança ali é o que a
+         * separa das outras duas.
          */
         $magnetFlap = match (true) {
-            $model === BoxModel::RigidMagnetWrap => $bercoH + $t + self::MAGNET_PAD_MM
+            $model === BoxModel::RigidMagnetWrap => $lombada + $t
                 + self::MAGNET_WRAP_UNDER_RATIO * $capaD,
-            $model->isMagnet() => $bercoH + $t + self::MAGNET_PAD_MM,
+            $model->isMagnet() => $lombada,
             default => 0.0,
         };
 
@@ -614,7 +825,7 @@ final class BlankCalculator
     }
 
     /**
-     * Caixa gaveta = gaveta interna + luva externa.
+     * Caixa luva e caixa gaveta = gaveta interna + luva externa.
      *
      * As dimensões informadas são as INTERNAS da gaveta (o espaço útil). A
      * luva não é dimensionada pela caixa "por fora" de forma aproximada: ela
@@ -623,12 +834,17 @@ final class BlankCalculator
      * gaveta não entra — e o orçamento sairia de uma peça que não encaixa.
      *
      * A gaveta é uma bandeja: fundo com as quatro paredes rebatidas. A luva é
-     * uma cinta fechada, aberta nas duas pontas, cujo comprimento é a
-     * profundidade da caixa (o eixo do deslize).
+     * uma cinta fechada cujo comprimento é a profundidade da caixa (o eixo do
+     * deslize) — aberta nas duas pontas na caixa luva.
+     *
+     * Na caixa gaveta a luva tem FUNDO: um painel do tamanho da seção interna,
+     * a boca por onde a gaveta passa. É a única diferença de material entre os
+     * dois modelos, e entra na mesma chapa da luva (não alarga o blank: o
+     * painel é mais estreito que a cinta aberta).
      *
      * @return array{width: float, height: float}
      */
-    private function drawerBlank(float $w, float $h, float $d, float $t): array
+    private function luvaComGavetaBlank(float $w, float $h, float $d, float $t, bool $fundoFechado): array
     {
         // Gaveta: fundo + 4 paredes rebatidas.
         $gavetaW = $w + 2 * $h + 2 * $t;
@@ -642,167 +858,16 @@ final class BlankCalculator
         $luvaH = $d;
 
         $totalArea = $gavetaW * $gavetaH + $luvaW * $luvaH;
+
+        if ($fundoFechado) {
+            $totalArea += $secaoLargura * $secaoAltura;
+        }
+
         $width = max($gavetaW, $luvaW);
 
         return [
             'width' => $width,
             'height' => $totalArea / $width,
-        ];
-    }
-
-    /**
-     * Mailer box (RETT) = uma chapa só, cortada em faca e dobrada sem cola.
-     *
-     * A soma abaixo percorre painel a painel a MESMA decomposição que o
-     * renderizador 3D desenha (MailerMesh). Esse é o critério escolhido para
-     * este modelo: o que aparece na tela é o que entra na conta. Um painel
-     * que exista no preço e não no desenho — ou o contrário — é uma
-     * divergência que nenhum teste deste projeto enxerga, porque a paridade
-     * só compara PHP com TS, nunca o preço com a figura.
-     *
-     * A decisão que domina o custo é o ROLO. A lateral sobe, dobra 180° no
-     * topo (a ponte) e desce por dentro até o piso, onde linguetas prendem em
-     * fendas do fundo: são TRÊS painéis de altura por lateral, contra um do
-     * RSC. É o que torna a mailer cara em caixas altas, e há teste fixando
-     * essa assinatura.
-     *
-     * Recortes internos — fendas, entalhe de dedo, chanfros — não são
-     * descontados da área: são aparas já cobertas pelo percentual de
-     * desperdício.
-     *
-     * @return array{width: float, height: float}
-     */
-    private function mailerBlank(float $w, float $h, float $d, float $t): array
-    {
-        $l = $this->mailerLayout($w, $h, $d, $t);
-
-        $area =
-            // Fundo, com as quatro fendas como recorte interno.
-            $l['w'] * $l['d']
-            // Paredes frontal e traseira. A frontal é mais estreita: ela recua
-            // para dar passagem à barbatana, que desce no plano da tampa.
-            + 2 * $l['xWallFront'] * $l['hw']
-            + 2 * $l['xTabHinge'] * $l['hw']
-            // Abas laterais das duas paredes, alojadas no bolso do rolo.
-            + 4 * ($l['tab'] * $l['hw'])
-            // Painel da tampa, do vinco traseiro até além da parede frontal.
-            + 2 * $l['xLid'] * $l['lid']
-            // Abas laterais da tampa, com a ponta da frente chanfrada para
-            // liberar o bolso onde a barbatana entra.
-            + 2 * (($l['lidFlapEnd'] - $l['lidFlapStart']) * $l['lidFlap']
-                - ($l['chamferX'] * $l['chamferY']) / 2)
-            // Língua frontal, que desce por FORA da parede.
-            + 2 * $l['xLid'] * $l['frontFlap']
-            // As duas barbatanas, contadas pelo retângulo que as envolve: o
-            // contorno é bézier, e a área exata exigiria o mesmo shoelace nos
-            // dois motores para a paridade fechar. A apara da curva está dentro
-            // do retângulo que a faca precisa liberar de qualquer jeito.
-            + 2 * ($l['finOut'] * $l['finBand'])
-            // O rolo: externa, ponte e interna.
-            + 2 * ($l['d'] * $l['hw'])
-            + 2 * ($l['d'] * $l['bridge'])
-            + 2 * (2 * $l['yInner'] * $l['hw'])
-            // As quatro linguetas que prendem o rolo ao fundo.
-            + 4 * (($l['slotEnd'] - $l['slotStart']) * $l['lock']);
-
-        // Largura real da chapa, direto do faca_mm do script: metade da caixa
-        // mais a coluna inteira do rolo (externa + ponte + interna + lingueta).
-        $width = $l['w'] + 2 * ($l['hw'] + $l['bridge'] + $l['hw'] + $l['lock']);
-
-        return [
-            'width' => $width,
-            'height' => $area / $width,
-        ];
-    }
-
-    /**
-     * Layout da faca da mailer, em mm — planos, painéis e abas.
-     *
-     * ⚠️  Espelha mailerLayout() em frontend/lib/pricing/engine.ts, de onde o
-     * renderizador 3D lê os MESMOS números para montar a peça. Não são só "as
-     * abas": é o desenho inteiro, porque qualquer plano que o desenho
-     * recalculasse por conta própria seria uma segunda decomposição, e a
-     * paridade automática compara PHP com TS, nunca o preço com a figura.
-     *
-     * As medidas digitadas são as INTERNAS, e o script trabalha em planos de
-     * dobra: a conversão soma a folga que cada camada rouba do vão livre.
-     *
-     *   largura: 5t — as duas paredes internas do rolo, duas espessuras e meia
-     *            de cada lado (a ponte mais a própria camada)
-     *   profundidade: t — meia espessura da parede frontal e meia da traseira
-     *   altura: t/2 — meia espessura do piso, já que a tampa pousa por cima
-     *
-     * Somar em vez de subtrair não é detalhe de sinal: é o que mantém a mailer
-     * coerente com o resto do motor, onde papelão mais grosso SEMPRE pede blank
-     * maior (o RSC soma 4t, a bandeja 2t). Tratando o digitado como externo, a
-     * caixa encolhia por dentro e o preço caía junto — papelão grosso saindo
-     * mais barato que fino, o que nenhum convertedor aceitaria ver na tela.
-     *
-     * @return array<string, float>
-     */
-    private function mailerLayout(float $w, float $h, float $d, float $t): array
-    {
-        $ww = $w + 5 * $t;
-        $dd = $d + $t;
-        $hw = $h + $t / 2;
-
-        $bridge = 2 * $t;
-
-        // Os quatro planos verticais, cada um recuado do anterior por uma
-        // espessura: aba da parede traseira, parede interna do rolo, tampa,
-        // parede frontal. Esse escalonamento é o que faz cada peça caber
-        // DENTRO da anterior ao fechar.
-        $xTabHinge = max($ww / 2 - $t, 0.0);
-        $xInner = max($ww / 2 - $bridge, 0.0);
-        $xLid = max($ww / 2 - $bridge - $t, 0.0);
-        $xWallFront = max($xLid - $t, 0.0);
-
-        $tab = min(self::MAILER_TAB_RATIO * $dd, max($dd / 2 - $t, 0.0));
-        $lidFlap = min(self::MAILER_LID_FLAP_RATIO * $hw, max($hw - $t, 0.0));
-        $finOut = min(self::MAILER_FIN_OUT_RATIO * $tab, max($tab - $t, 0.0));
-
-        // A língua cobre a parede inteira MAIS uma espessura — ela desce por
-        // fora e precisa passar da borda do fundo. O teto é a própria tampa.
-        $frontFlap = min($hw + $t, $dd);
-
-        // A tampa vai do vinco traseiro até uma espessura além da parede
-        // frontal — é o que põe a língua do lado de FORA dela.
-        $lid = $dd + $t;
-
-        $slotHalf = (self::MAILER_SLOT_LENGTH_RATIO * $dd) / 2;
-        $slotCenter = min(
-            self::MAILER_SLOT_CENTER_RATIO * $dd,
-            max($dd / 2 - $t - $slotHalf, 0.0),
-        );
-
-        return [
-            't' => $t,
-            'w' => $ww,
-            'd' => $dd,
-            'hw' => $hw,
-            'bridge' => $bridge,
-            'xTabHinge' => $xTabHinge,
-            'xInner' => $xInner,
-            'xLid' => $xLid,
-            'xWallFront' => $xWallFront,
-            'yInner' => max($dd / 2 - $t / 2, 0.0),
-            'lid' => $lid,
-            'tab' => $tab,
-            'frontFlap' => $frontFlap,
-            'lidFlap' => $lidFlap,
-            'lidFlapStart' => self::MAILER_LID_FLAP_START_RATIO * $lid,
-            'lidFlapEnd' => self::MAILER_LID_FLAP_END_RATIO * $lid,
-            'chamferX' => self::MAILER_LID_FLAP_CHAMFER_X * $lidFlap,
-            'chamferY' => self::MAILER_LID_FLAP_CHAMFER_Y * $lidFlap,
-            'lock' => min(
-                self::MAILER_LOCK_HEIGHT_RATIO * $hw,
-                self::MAILER_LOCK_WIDTH_RATIO * $ww,
-                $xInner,
-            ),
-            'slotStart' => max($slotCenter - $slotHalf, 0.0),
-            'slotEnd' => $slotCenter + $slotHalf,
-            'finOut' => $finOut,
-            'finBand' => min(self::MAILER_FIN_BAND_RATIO * $frontFlap, max($frontFlap - $t, 0.0)),
         ];
     }
 

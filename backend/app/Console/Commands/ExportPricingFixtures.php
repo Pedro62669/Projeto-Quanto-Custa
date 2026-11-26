@@ -57,6 +57,9 @@ class ExportPricingFixtures extends Command
                 lidHeightMm: $scenario['lidHeightMm'],
                 companyMinuteCost: $scenario['companyMinuteCost'],
                 wrapCostPerM2: $scenario['wrapCostPerM2'],
+                collarWrapCostPerM2: $scenario['collarWrapCostPerM2'],
+                collarHeightMm: $scenario['collarHeightMm'],
+                neckHeightMm: $scenario['neckHeightMm'],
                 hardware: $scenario['hardware'],
                 cradle: $scenario['cradle'],
                 customParts: $scenario['customParts'],
@@ -99,9 +102,12 @@ class ExportPricingFixtures extends Command
                     'lid_width_mm' => $scenario['lidWidthMm'],
                     'lid_depth_mm' => $scenario['lidDepthMm'],
                     'lid_height_mm' => $scenario['lidHeightMm'],
+                    'collar_height_mm' => $scenario['collarHeightMm'],
+                    'neck_height_mm' => $scenario['neckHeightMm'],
 
                     // Lista de materiais: já normalizada, como a API entrega.
                     'wrap_cost_per_m2' => $scenario['wrapCostPerM2'],
+                    'collar_wrap_cost_per_m2' => $scenario['collarWrapCostPerM2'],
                     'hardware' => $scenario['hardware'],
                     'cradle' => $scenario['cradle'],
 
@@ -174,12 +180,15 @@ class ExportPricingFixtures extends Command
             'lidWidthMm' => $o['lidWidthMm'] ?? null,
             'lidDepthMm' => $o['lidDepthMm'] ?? null,
             'lidHeightMm' => $o['lidHeightMm'] ?? null,
+            'collarHeightMm' => $o['collarHeightMm'] ?? null,
+            'neckHeightMm' => $o['neckHeightMm'] ?? null,
 
             // null = regime de estimativa (labor_hour_rate + overhead_percent).
             'companyMinuteCost' => $o['companyMinuteCost'] ?? null,
 
             // Lista de materiais: null/vazio = material único, sem ferragem.
             'wrapCostPerM2' => $o['wrapCostPerM2'] ?? null,
+            'collarWrapCostPerM2' => $o['collarWrapCostPerM2'] ?? null,
             'hardware' => $o['hardware'] ?? [],
 
             // null = caixa vazia, sem berço.
@@ -252,6 +261,111 @@ class ExportPricingFixtures extends Command
              * mesma `area_m2_per_unit` e a paridade acusa.
              */
             'rigida-sem-revestimento' => $base(['boxModel' => BoxModel::RigidTelescopic]),
+
+            /*
+             * Caixa com colarinho. Os três jeitos de revestir o colarinho:
+             * com o papel da caixa (sem material próprio), com outro material
+             * (camurça), e sem papel nenhum — que não cobra o colarinho.
+             */
+            'colarinho-revestido' => $base([
+                'boxModel' => BoxModel::RigidCollar,
+                'wrapCostPerM2' => 22.50,
+            ]),
+            'colarinho-de-camurca' => $base([
+                'boxModel' => BoxModel::RigidCollar,
+                'wrapCostPerM2' => 22.50,
+                'collarWrapCostPerM2' => 48.00,
+            ]),
+            'colarinho-so-camurca' => $base([
+                'boxModel' => BoxModel::RigidCollar,
+                'collarWrapCostPerM2' => 48.00,
+            ]),
+            'colarinho-espesso' => $base([
+                'boxModel' => BoxModel::RigidCollar,
+                'material' => ['thickness_mm' => 2.5],
+                'wrapCostPerM2' => 22.50,
+                'collarWrapCostPerM2' => 48.00,
+            ]),
+            // Tampa rasa: a base fica alta e o colarinho sobra pouco acima dela.
+            'colarinho-tampa-rasa' => $base([
+                'boxModel' => BoxModel::RigidCollar,
+                'wrapCostPerM2' => 22.50,
+                'lidHeightMm' => 40.0,
+            ]),
+            // Colarinho mais baixo que o teto, mas ainda passando da base.
+            'colarinho-baixo' => $base([
+                'boxModel' => BoxModel::RigidCollar,
+                'wrapCostPerM2' => 22.50,
+                'collarHeightMm' => 150.0,
+            ]),
+
+            /*
+             * Caixa com pescoço: o pescoço sugerido, um pescoço pedido, e a
+             * tampa mudada junto — as três alturas dividindo a caixa fechada.
+             */
+            'pescoco-sugerido' => $base([
+                'boxModel' => BoxModel::RigidNeck,
+                'wrapCostPerM2' => 22.50,
+                'collarWrapCostPerM2' => 48.00,
+            ]),
+            'pescoco-alto' => $base([
+                'boxModel' => BoxModel::RigidNeck,
+                'wrapCostPerM2' => 22.50,
+                'neckHeightMm' => 45.0,
+            ]),
+            'pescoco-tampa-rasa-espesso' => $base([
+                'boxModel' => BoxModel::RigidNeck,
+                'material' => ['thickness_mm' => 2.5],
+                'wrapCostPerM2' => 22.50,
+                'neckHeightMm' => 20.0,
+                'lidHeightMm' => 50.0,
+            ]),
+            // Altura de colarinho num pescoço: ignorada, o colarinho vai ao teto.
+            'pescoco-ignora-colarinho' => $base([
+                'boxModel' => BoxModel::RigidNeck,
+                'wrapCostPerM2' => 22.50,
+                'collarHeightMm' => 90.0,
+            ]),
+
+            /*
+             * Redondas: copos de cinza enrolado e discos. A profundidade vem
+             * diferente de propósito — tem que ser ignorada, a largura é o
+             * diâmetro.
+             */
+            'redonda-colarinho' => $base([
+                'boxModel' => BoxModel::RigidRoundCollar,
+                'wrapCostPerM2' => 22.50,
+                'widthMm' => 120.0, 'heightMm' => 90.0, 'depthMm' => 999.0,
+            ]),
+            'redonda-colarinho-camurca-baixo' => $base([
+                'boxModel' => BoxModel::RigidRoundCollar,
+                'material' => ['thickness_mm' => 1.9],
+                'wrapCostPerM2' => 22.50,
+                'collarWrapCostPerM2' => 48.00,
+                'widthMm' => 150.0, 'heightMm' => 120.0, 'depthMm' => 150.0,
+                'collarHeightMm' => 90.0,
+            ]),
+            'redonda-pescoco' => $base([
+                'boxModel' => BoxModel::RigidRoundNeck,
+                'wrapCostPerM2' => 22.50,
+                'widthMm' => 120.0, 'heightMm' => 90.0, 'depthMm' => 120.0,
+            ]),
+            'redonda-pescoco-alto-tampa' => $base([
+                'boxModel' => BoxModel::RigidRoundNeck,
+                'material' => ['thickness_mm' => 2.5],
+                'wrapCostPerM2' => 22.50,
+                'collarWrapCostPerM2' => 48.00,
+                'widthMm' => 200.0, 'heightMm' => 160.0, 'depthMm' => 200.0,
+                'neckHeightMm' => 30.0,
+                'lidHeightMm' => 50.0,
+            ]),
+
+            'colarinho-fracionado' => $base([
+                'boxModel' => BoxModel::RigidCollar,
+                'material' => ['thickness_mm' => 1.9],
+                'wrapCostPerM2' => 22.50,
+                'widthMm' => 87.3, 'heightMm' => 41.9, 'depthMm' => 132.6,
+            ]),
             'rigida-revestida' => $base([
                 'boxModel' => BoxModel::RigidTelescopic,
                 'wrapCostPerM2' => 22.50,
@@ -463,7 +577,18 @@ class ExportPricingFixtures extends Command
                 'boxModel' => BoxModel::Tube, 'widthMm' => 10.0, 'heightMm' => 10.0, 'quantity' => 1,
             ]),
 
-            // Caixa gaveta: luva + gaveta, duas peças.
+            // Caixa luva: gaveta + luva aberta nas duas pontas.
+            'luva-padrao' => $base(['boxModel' => BoxModel::Sleeve]),
+            'luva-espessa' => $base([
+                'boxModel' => BoxModel::Sleeve,
+                'material' => ['thickness_mm' => 7.0],
+            ]),
+            'luva-fracionada' => $base([
+                'boxModel' => BoxModel::Sleeve,
+                'widthMm' => 87.3, 'heightMm' => 41.9, 'depthMm' => 132.6,
+            ]),
+
+            // Caixa gaveta: a caixa luva com o fundo da luva fechado.
             'gaveta-padrao' => $base(['boxModel' => BoxModel::Drawer]),
             'gaveta-espessa' => $base([
                 'boxModel' => BoxModel::Drawer,
@@ -476,56 +601,6 @@ class ExportPricingFixtures extends Command
             'gaveta-rasa' => $base([
                 'boxModel' => BoxModel::Drawer,
                 'widthMm' => 400.0, 'heightMm' => 20.0, 'depthMm' => 300.0,
-            ]),
-            // Mailer box: peça única die-cut, portada de mailer/mailer.py. Os
-            // casos abaixo cobrem os dois lados de cada teto do layout — a aba
-            // da parede (meia profundidade), a língua (altura da parede) e a
-            // lingueta (largura da caixa) —, que é onde PHP e TS teriam como
-            // divergir em silêncio.
-            'mailer-padrao' => $base(['boxModel' => BoxModel::Mailer]),
-            'mailer-espessa' => $base([
-                'boxModel' => BoxModel::Mailer,
-                'material' => ['thickness_mm' => 7.0],
-            ]),
-            // Proporção real de e-commerce: rasa e larga, nenhum teto pega.
-            'mailer-rasa' => $base([
-                'boxModel' => BoxModel::Mailer,
-                'widthMm' => 320.0, 'heightMm' => 90.0, 'depthMm' => 300.0,
-            ]),
-            // Alta e estreita: a lingueta bate no teto da largura.
-            'mailer-alta-e-rasa' => $base([
-                'boxModel' => BoxModel::Mailer,
-                'widthMm' => 300.0, 'heightMm' => 400.0, 'depthMm' => 80.0,
-            ]),
-            // Larga e rasa: quem governa a lingueta passa a ser a altura.
-            'mailer-larga-e-rasa' => $base([
-                'boxModel' => BoxModel::Mailer,
-                'widthMm' => 400.0, 'heightMm' => 40.0, 'depthMm' => 150.0,
-            ]),
-            // Funda: abas e língua cabem inteiras, nenhum teto pega.
-            'mailer-funda' => $base([
-                'boxModel' => BoxModel::Mailer,
-                'widthMm' => 300.0, 'heightMm' => 100.0, 'depthMm' => 400.0,
-            ]),
-            /*
-             * Material grosso numa caixa pequena: é onde os tetos geométricos
-             * do layout entram em ação (a língua para em hw − t, a barbatana
-             * em tab − t). Sem um caso assim, um dos motores poderia clampar e
-             * o outro não, e a divergência só apareceria num orçamento real.
-             */
-            'mailer-grossa-e-pequena' => $base([
-                'boxModel' => BoxModel::Mailer,
-                'material' => ['thickness_mm' => 7.0],
-                'widthMm' => 120.0, 'heightMm' => 45.0, 'depthMm' => 90.0,
-            ]),
-            'mailer-fracionada' => $base([
-                'boxModel' => BoxModel::Mailer,
-                'widthMm' => 287.3, 'heightMm' => 141.9, 'depthMm' => 232.6,
-            ]),
-            // Medidas de tampa num modelo de tampa articulada: ignoradas.
-            'mailer-tampa-ignorada' => $base([
-                'boxModel' => BoxModel::Mailer,
-                'lidWidthMm' => 999.0, 'lidHeightMm' => 999.0,
             ]),
 
             'tudo-combinado' => $base([

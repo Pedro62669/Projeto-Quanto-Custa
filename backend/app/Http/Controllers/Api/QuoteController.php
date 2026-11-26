@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\BoxModel;
 use App\Enums\ComponentRole;
 use App\Enums\CradleType;
 use App\Enums\QuoteStatus;
@@ -263,6 +264,10 @@ class QuoteController extends Controller
          * uma medida não troca o destinatário. Ausentes daqui, o `update()`
          * simplesmente não as toca e o orçamento mantém quem sempre teve.
          */
+        // O modelo como enum: é ele que sabe qual altura da família do
+        // colarinho vale (ver os campos `*_height_mm` gravados abaixo).
+        $modelo = BoxModel::from($data['box_model'] ?? BoxModel::Rsc->value);
+
         $doCliente = array_key_exists('client_name', $data) ? [
             'client_id' => $client?->id,
 
@@ -320,6 +325,14 @@ class QuoteController extends Controller
                 'lid_width_mm' => $data['lid_width_mm'] ?? null,
                 'lid_depth_mm' => $data['lid_depth_mm'] ?? null,
                 'lid_height_mm' => $data['lid_height_mm'] ?? null,
+
+                // Mesma regra: null = automático. Gravado só no modelo que usa,
+                // como o motor lê — uma altura esquecida no formulário de outro
+                // modelo não pode reabrir um orçamento diferente do aprovado.
+                'collar_height_mm' => $modelo->isCollar() && ! $modelo->isNeck()
+                    ? ($data['collar_height_mm'] ?? null) : null,
+                'neck_height_mm' => $modelo->isNeck()
+                    ? ($data['neck_height_mm'] ?? null) : null,
 
                 'waste_percent' => $data['waste_percent'] ?? $material->default_waste_percent,
                 'production_minutes_per_unit' => $data['production_minutes_per_unit'] ?? 0,
@@ -570,6 +583,7 @@ class QuoteController extends Controller
                 $bom['hardware'],
                 $bom['cradle'],
                 $this->resolveCustomParts($data['custom_parts'] ?? []),
+                $bom['collar_wrap_cost_per_m2'],
             )
         );
     }
@@ -644,6 +658,7 @@ class QuoteController extends Controller
     private function resolveComponents(array $components, array $data = []): array
     {
         $wrapMaterial = null;
+        $collarWrapMaterial = null;
         $hardware = [];
         $cradleMaterial = null;
 
@@ -679,6 +694,9 @@ class QuoteController extends Controller
                  */
                 ComponentRole::Wrap => $wrapMaterial = $material,
 
+                // Mesma regra do revestimento: um só, o último vence.
+                ComponentRole::CollarWrap => $collarWrapMaterial = $material,
+
                 ComponentRole::Hardware => $hardware[] = [
                     'cost_per_piece' => $material->costPerPiece(),
                     'quantity' => $quantidade,
@@ -700,8 +718,12 @@ class QuoteController extends Controller
              * logo acima: estrutura é redundante (já é `quotes.material_id`) e
              * revestimento tem coluna própria. Gravar os quatro papéis aqui
              * criaria duas fontes para os dois primeiros.
+             *
+             * O revestimento do colarinho mora AQUI, e não numa coluna como o
+             * da caixa: existe num modelo só, e uma coluna nula em todo o resto
+             * da tabela seria o preço de um caso raro.
              */
-            if (in_array($role, [ComponentRole::Hardware, ComponentRole::Cradle], true)) {
+            if (in_array($role, [ComponentRole::Hardware, ComponentRole::Cradle, ComponentRole::CollarWrap], true)) {
                 $linhas[] = [
                     'material_id' => $material->id,
                     'component_role' => $role,
@@ -716,6 +738,7 @@ class QuoteController extends Controller
         return [
             'wrap_cost_per_m2' => $wrapMaterial?->costPerSquareMeter(),
             'wrap_material_id' => $wrapMaterial?->id,
+            'collar_wrap_cost_per_m2' => $collarWrapMaterial?->costPerSquareMeter(),
             'hardware' => $hardware,
             'cradle' => $this->resolveCradle($cradleMaterial, $data),
 

@@ -71,6 +71,10 @@ class QuoteResource extends JsonResource
                 'lid_depth_mm' => $this->lid_depth_mm,
                 'lid_height_mm' => $this->lid_height_mm,
 
+                // Null = automático, como as medidas da tampa.
+                'collar_height_mm' => $this->collar_height_mm,
+                'neck_height_mm' => $this->neck_height_mm,
+
                 'cradle_type' => $this->cradle_type?->value,
                 'cradle_rows' => $this->cradle_rows,
                 'cradle_columns' => $this->cradle_columns,

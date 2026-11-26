@@ -74,230 +74,6 @@ const HINGE_GAP_RATIO = 1.5;
  */
 const MAGNET_WRAP_UNDER_RATIO = 0.25;
 
-/**
- * Pad de assentamento do ímã na ponta da aba, em mm.
- * ⚠️ Espelha MAGNET_PAD_MM de BlankCalculator.php.
- *
- * A aba avança sobre a face frontal para que o ímã encontre o par do berço.
- * Em MILÍMETROS e não em espessuras: o ímã tem tamanho próprio, e papelão mais
- * fino não o faz encolher. É também o que a separa da aba do livro, que só
- * cobre a parede e se recolhe por atrito.
- */
-const MAGNET_PAD_MM = 12;
-
-/* ── Mailer: as razões da faca ───────────────────────────────────────────────
- *
- * Todas saem de `mailer/box-mailer.blend`, a peça que o cliente modelou — as
- * medidas foram tiradas do glTF exportado, painel a painel, e não do
- * `mailer.py` ao lado dele. A distinção custou caro para aparecer: o script no
- * disco é uma versão ANTERIOR do modelo, e nele a língua tem 70 onde a peça
- * real tem 84,5 e a barbatana 20×28 onde a real tem 31,8×38,8. Quem for
- * conferir, meça o .blend (ou o .glb), nunca o .py.
- *
- * Lá as medidas são fixas, porque o modelo é UMA caixa (300×250, parede 81,5,
- * papelão 3). Aqui viram razões, senão a caixa não redimensiona: numa
- * 100×300×100 as abas de 60mm se atravessam no meio do fundo. Cada razão
- * reproduz o painel medido naquela caixa, e a soma fecha a 1,3% da área do
- * modelo — diferença que é toda das duas convenções de recorte interno (as
- * fendas do fundo e a curva da barbatana, ver blankDimensions).
- */
-
-/** Avanço das abas laterais das paredes, em fração da profundidade (60/250). */
-const MAILER_TAB_RATIO = 0.24;
-
-/**
- * Abas laterais da tampa, em fração da altura de parede (70/81,5).
- *
- * Descem por DENTRO, encostando na parede interna do rolo, e por isso param
- * antes do piso. A língua não usa esta razão: ela desce por fora e é medida à
- * parte, logo abaixo.
- */
-const MAILER_LID_FLAP_RATIO = 0.86;
-
-/**
- * Trecho da tampa que a aba lateral ocupa, em fração do comprimento dela.
- *
- * Medido no modelo: a aba vai de 5 a 209 numa tampa de 253. Ela começa depois
- * da parede traseira e PARA ANTES da barbatana — as duas descem no mesmo
- * plano, e sobrepô-las é o que impede a trava de fechar.
- */
-const MAILER_LID_FLAP_START_RATIO = 0.02;
-const MAILER_LID_FLAP_END_RATIO = 0.826;
-
-/**
- * Lingueta que prende o rolo ao fundo, em fração da altura e da largura.
- *
- * Vale o MENOR dos dois: ela precisa ser curta o bastante para caber na fenda
- * (que está a uma lingueta da borda do fundo) e não pode ser mais comprida que
- * o alcance da parede interna. Na caixa do script as duas dão 18.
- */
-const MAILER_LOCK_HEIGHT_RATIO = 0.22;
-const MAILER_LOCK_WIDTH_RATIO = 0.06;
-
-/** Fendas do fundo: centro e comprimento, em fração da profundidade. */
-const MAILER_SLOT_CENTER_RATIO = 0.29;
-const MAILER_SLOT_LENGTH_RATIO = 0.22;
-
-/**
- * Avanço da barbatana, em fração do avanço da aba da parede (31,8/60).
- *
- * É a profundidade que ela entra no BOLSO — o vão entre a aba da parede
- * frontal e a parede interna do rolo. Quem limita é a aba: passar dela é sair
- * pelo outro lado do bolso, e a trava deixa de existir.
- */
-const MAILER_FIN_OUT_RATIO = 0.53;
-
-/** Faixa que a barbatana ocupa ao longo da língua (38,8/84,5). */
-const MAILER_FIN_BAND_RATIO = 0.459;
-
-/** Chanfro da ponta dianteira da aba da tampa, em fração da queda DELA (18 e 25 de 70). */
-const MAILER_LID_FLAP_CHAMFER_X = 0.26;
-const MAILER_LID_FLAP_CHAMFER_Y = 0.36;
-
-/**
- * A faca da mailer, em mm: planos, painéis e abas.
- *
- * Não são "as abas" como nos outros modelos — é a faca inteira, painel a
- * painel, porque é assim que o custo desta caixa se soma.
- *
- * O DESENHO não lê daqui: ele carrega o modelo do Blender pronto (ver
- * MailerMesh). Os dois continuam de acordo por construção — cada razão abaixo
- * foi medida no mesmo modelo que a tela mostra — e não por compartilharem a
- * função. Mexeu no .blend, remeça: a paridade automática deste projeto compara
- * PHP com TS, nunca o preço com a figura.
- */
-export interface MailerLayout {
-  /** Espessura, repetida aqui para quem lê o layout não precisar do spec. */
-  tMm: number;
-  /** Largura, profundidade e altura de PAREDE — planos de dobra, não o vão livre. */
-  widthMm: number;
-  depthMm: number;
-  wallMm: number;
-  /** Ponte do rolo: o topo que engole duas espessuras ao dobrar 180°. */
-  bridgeMm: number;
-  /** Meia-largura dos planos, do mais largo (aba da parede) ao mais estreito. */
-  xTabHingeMm: number;
-  xInnerMm: number;
-  xLidMm: number;
-  xWallFrontMm: number;
-  /** Meia-profundidade da parede interna do rolo. */
-  yInnerMm: number;
-  /** Comprimento da tampa, do vinco traseiro até a ponta da língua. */
-  lidMm: number;
-  /** Avanço das abas laterais das paredes frontal e traseira. */
-  wallTabMm: number;
-  /**
-   * Queda da língua frontal, que desce por FORA: a parede inteira mais uma
-   * espessura, para cobrir a borda do fundo. É mais funda que as abas da
-   * tampa, que descem por dentro e param antes do piso.
-   */
-  frontFlapMm: number;
-  lidFlapMm: number;
-  /** Trecho da tampa que a aba lateral ocupa, e o chanfro da ponta da frente. */
-  lidFlapStartMm: number;
-  lidFlapEndMm: number;
-  lidFlapChamferXMm: number;
-  lidFlapChamferYMm: number;
-  /** Lingueta do rolo e a fenda do fundo que a recebe. */
-  lockMm: number;
-  slotStartMm: number;
-  slotEndMm: number;
-  /** Barbatana: quanto entra no bolso e quanto ocupa da língua. */
-  finOutMm: number;
-  finBandMm: number;
-}
-
-/**
- * Layout da faca da mailer — espelha BlankCalculator::mailerLayout().
- *
- * As medidas digitadas são as INTERNAS, e o script trabalha em planos de dobra:
- * a conversão soma a folga que cada camada rouba do vão livre.
- *
- *   largura: 5t — as duas paredes internas do rolo, com duas espessuras e meia
- *            de cada lado (a ponte mais a própria camada)
- *   profundidade: t — meia espessura da parede frontal e meia da traseira
- *   altura: t/2 — meia espessura do piso, já que a tampa pousa por cima
- *
- * Somar em vez de subtrair não é detalhe de sinal: é o que mantém a mailer
- * coerente com o resto do motor, onde papelão mais grosso SEMPRE pede blank
- * maior (o RSC soma 4t, a bandeja 2t). Tratando o digitado como externo, a
- * caixa encolhia por dentro e o preço caía junto — papelão grosso saindo mais
- * barato que fino, o que nenhum convertedor aceitaria ver na tela.
- *
- * Todo teto aqui é geométrico, não estético: dois painéis que se atravessam.
- */
-export function mailerLayout(
-  widthMm: number,
-  heightMm: number,
-  depthMm: number,
-  thicknessMm: number,
-): MailerLayout {
-  const t = thicknessMm;
-
-  const w = widthMm + 5 * t;
-  const d = depthMm + t;
-  const hw = heightMm + t / 2;
-
-  const bridge = 2 * t;
-
-  // Os quatro planos verticais, cada um recuado do anterior por uma espessura:
-  // aba da parede traseira, parede interna do rolo, tampa, parede frontal. É
-  // esse escalonamento que faz cada peça caber DENTRO da anterior ao fechar.
-  const xTabHinge = Math.max(w / 2 - t, 0);
-  const xInner = Math.max(w / 2 - bridge, 0);
-  const xLid = Math.max(w / 2 - bridge - t, 0);
-  const xWallFront = Math.max(xLid - t, 0);
-
-  const wallTab = Math.min(MAILER_TAB_RATIO * d, Math.max(d / 2 - t, 0));
-  const lidFlap = Math.min(MAILER_LID_FLAP_RATIO * hw, Math.max(hw - t, 0));
-  const finOut = Math.min(MAILER_FIN_OUT_RATIO * wallTab, Math.max(wallTab - t, 0));
-
-  // A língua cobre a parede inteira MAIS uma espessura — ela desce por fora e
-  // precisa passar da borda do fundo. O teto é a própria tampa: mais comprida
-  // que isso e a língua encostaria no chão antes de fechar.
-  const frontFlap = Math.min(hw + t, d);
-
-  // A tampa vai do vinco traseiro até uma espessura além da parede frontal —
-  // é o que põe a língua do lado de FORA dela.
-  const lid = d + t;
-
-  const slotHalf = (MAILER_SLOT_LENGTH_RATIO * d) / 2;
-  const slotCenter = Math.min(
-    MAILER_SLOT_CENTER_RATIO * d,
-    Math.max(d / 2 - t - slotHalf, 0),
-  );
-
-  return {
-    tMm: t,
-    widthMm: w,
-    depthMm: d,
-    wallMm: hw,
-    bridgeMm: bridge,
-    xTabHingeMm: xTabHinge,
-    xInnerMm: xInner,
-    xLidMm: xLid,
-    xWallFrontMm: xWallFront,
-    yInnerMm: Math.max(d / 2 - t / 2, 0),
-    lidMm: lid,
-    wallTabMm: wallTab,
-    frontFlapMm: frontFlap,
-    lidFlapMm: lidFlap,
-    lidFlapStartMm: MAILER_LID_FLAP_START_RATIO * lid,
-    lidFlapEndMm: MAILER_LID_FLAP_END_RATIO * lid,
-    lidFlapChamferXMm: MAILER_LID_FLAP_CHAMFER_X * lidFlap,
-    lidFlapChamferYMm: MAILER_LID_FLAP_CHAMFER_Y * lidFlap,
-    lockMm: Math.min(
-      MAILER_LOCK_HEIGHT_RATIO * hw,
-      MAILER_LOCK_WIDTH_RATIO * w,
-      xInner,
-    ),
-    slotStartMm: Math.max(slotCenter - slotHalf, 0),
-    slotEndMm: slotCenter + slotHalf,
-    finOutMm: finOut,
-    finBandMm: Math.min(MAILER_FIN_BAND_RATIO * frontFlap, Math.max(frontFlap - t, 0)),
-  };
-}
-
 export interface BlankDimensions {
   width: number;
   height: number;
@@ -305,12 +81,17 @@ export interface BlankDimensions {
 
 /** Modelos com seção circular: a largura passa a significar o diâmetro. */
 export function isCylindrical(model: BoxModel): boolean {
-  return model === "tube";
+  return model === "tube" || model === "rigid_round_collar" || model === "rigid_round_neck";
 }
 
 /** Modelos que têm uma tampa como peça separada. */
 export function hasSeparateLid(model: BoxModel): boolean {
-  return model === "tray" || model === "tube" || model === "rigid_telescopic";
+  return (
+    model === "tray" ||
+    model === "tube" ||
+    model === "rigid_telescopic" ||
+    isCollar(model)
+  );
 }
 
 /**
@@ -404,15 +185,16 @@ export function bookLayout(
   const aba = hasClosingFlap(model) ? bercoH + t : 0;
 
   /*
-   * Aba do fecho magnético: desce da tampa sobre a parede frontal, vencendo a
-   * altura do berço mais a espessura da tampa. A envolvente vai além e dobra
-   * sob o fundo — é o quanto ela avança que a separa das outras duas.
+   * Aba do fecho magnético: cobre a FRENTE INTEIRA da caixa fechada — a mesma
+   * altura da lombada — e para rente ao fundo. A envolvente contorna a quina
+   * da contracapa e dobra sob o fundo; é o quanto ela avança ali que a separa
+   * das outras duas. ⚠️ Espelha bookLayout() de BlankCalculator.php.
    */
   const magnetFlap =
     model === "rigid_magnet_wrap"
-      ? bercoH + t + MAGNET_PAD_MM + MAGNET_WRAP_UNDER_RATIO * capaD
+      ? lombada + t + MAGNET_WRAP_UNDER_RATIO * capaD
       : isMagnet(model)
-        ? bercoH + t + MAGNET_PAD_MM
+        ? lombada
         : 0;
 
   // Correm ao longo da PROFUNDIDADE da capa: painéis à parte, e não um
@@ -445,7 +227,34 @@ export function bookLayout(
  * vincada que se sustenta sozinha. ⚠️ Espelha BoxModel::isRigid() do PHP.
  */
 export function isRigid(model: BoxModel): boolean {
-  return model === "rigid_telescopic" || isBook(model);
+  return model === "rigid_telescopic" || isCollar(model) || isBook(model);
+}
+
+/**
+ * Família do colarinho: base, tampa e o colarinho entre as duas.
+ * ⚠️ Espelha BoxModel::isCollar() do PHP.
+ */
+export function isCollar(model: BoxModel): boolean {
+  return (
+    model === "rigid_collar" ||
+    model === "rigid_neck" ||
+    model === "rigid_round_collar" ||
+    model === "rigid_round_neck"
+  );
+}
+
+/**
+ * A tampa pousa no topo do colarinho e deixa o pescoço à mostra?
+ * ⚠️ Espelha BoxModel::isNeck() do PHP.
+ */
+export function isNeck(model: BoxModel): boolean {
+  return model === "rigid_neck" || model === "rigid_round_neck";
+}
+
+/** As duas alturas da família do colarinho, como o usuário as informou. */
+export interface AlturasDoColarinho {
+  collar_height_mm?: number | null;
+  neck_height_mm?: number | null;
 }
 
 /**
@@ -529,6 +338,7 @@ export function wrapAreaInSquareMeters(
   depthMm: number,
   thicknessMm: number,
   lidMm?: LidDimensions | null,
+  alturas: AlturasDoColarinho = {},
 ): number {
   if (!isRigid(model)) return 0;
 
@@ -561,6 +371,18 @@ export function wrapAreaInSquareMeters(
 
   const lid =
     lidMm ?? defaultLidDimensions(model, widthMm, heightMm, depthMm, t)!;
+
+  // Colarinho: só base e tampa aqui — o colarinho tem área própria, porque
+  // pode ser outro material (ver collarWrapAreaInSquareMeters).
+  if (isCollar(model)) {
+    const l = collarLayout(model, widthMm, heightMm, depthMm, t, lid, alturas);
+
+    const area = isCylindrical(model)
+      ? roundWrapPiece(l.baseW, l.baseH, t) + roundWrapPiece(lid.widthMm, lid.heightMm, t)
+      : panel(l.baseW, l.baseH, l.baseD) + panel(lid.widthMm, lid.heightMm, lid.depthMm);
+
+    return area / MM2_PER_M2;
+  }
 
   const area =
     panel(widthMm, heightMm, depthMm) +
@@ -612,11 +434,149 @@ export function defaultLidDimensions(
   // valores diferentes produziria uma tampa oval.
   const baseDepth = isCylindrical(model) ? widthMm : depthMm;
 
+  // No colarinho base e tampa dividem a caixa fechada ao meio — e, com
+  // pescoço, o que sobra depois dele. A caixa fechada é o vão mais três
+  // espessuras: fundo da base, fundo do colarinho e teto da tampa.
+  const altura = isNeck(model)
+    ? (heightMm + 3 * thicknessMm - NECK_HEIGHT_RATIO * heightMm) / 2
+    : isCollar(model)
+      ? (heightMm + 3 * thicknessMm) / 2
+      : heightMm * LID_HEIGHT_RATIO;
+
   return {
     widthMm: widthMm + folga,
     depthMm: baseDepth + folga,
-    heightMm: heightMm * LID_HEIGHT_RATIO,
+    heightMm: altura,
   };
+}
+
+/** Geometria da família do colarinho, em mm. */
+export interface CollarLayout {
+  /** Colarinho por fora: medida interna mais as duas paredes dele. */
+  collarW: number;
+  collarD: number;
+  /** Altura total do colarinho, que é uma bandeja com fundo. */
+  collarH: number;
+  /** Base: a MESMA seção da tampa — é o que alinha as paredes fechada. */
+  baseW: number;
+  baseD: number;
+  baseH: number;
+  /** Pescoço à mostra entre a tampa e a base; zero na caixa com colarinho. */
+  neckH: number;
+}
+
+/** Pescoço sugerido, em fração da altura. ⚠️ Espelha NECK_HEIGHT_RATIO do PHP. */
+const NECK_HEIGHT_RATIO = 0.15;
+
+/**
+ * Geometria da família do colarinho.
+ *
+ * ⚠️ Espelha BlankCalculator::collarLayout() — inclusive as recusas, com as
+ * mesmas mensagens: o motor não precifica peça que não fecha.
+ */
+export function collarLayout(
+  model: BoxModel,
+  widthMm: number,
+  heightMm: number,
+  depthMm: number,
+  t: number,
+  lid: LidDimensions,
+  alturas: AlturasDoColarinho = {},
+): CollarLayout {
+  // Na redonda a largura é o diâmetro, e a profundidade não existe.
+  if (isCylindrical(model)) depthMm = widthMm;
+
+  const fechada = heightMm + 3 * t;
+  const ateOTeto = heightMm + t;
+
+  let pescoco: number;
+  let colarinho: number;
+
+  if (isNeck(model)) {
+    pescoco = alturas.neck_height_mm ?? NECK_HEIGHT_RATIO * heightMm;
+    colarinho = ateOTeto;
+
+    if (pescoco <= 0) {
+      throw new Error(
+        "Na caixa com pescoço, o pescoço precisa ter altura. Sem ele, use a caixa com colarinho.",
+      );
+    }
+  } else {
+    pescoco = 0;
+    colarinho = alturas.collar_height_mm ?? ateOTeto;
+
+    if (colarinho > ateOTeto + 0.001) {
+      throw new Error(
+        `O colarinho (${round(colarinho, 1)} mm) não cabe na caixa fechada: até o teto da ` +
+          `tampa são ${round(ateOTeto, 1)} mm. Diminua a altura do colarinho.`,
+      );
+    }
+  }
+
+  const baseH = fechada - lid.heightMm - pescoco;
+
+  if (baseH <= t) {
+    throw new Error(
+      `A tampa (${round(lid.heightMm, 1)} mm)` +
+        (pescoco > 0 ? ` e o pescoço (${round(pescoco, 1)} mm)` : "") +
+        ` não deixa base para segurar o colarinho: a caixa fechada tem ${round(fechada, 1)} mm. ` +
+        "Diminua a altura da tampa" +
+        (pescoco > 0 ? " ou a do pescoço" : "") +
+        ".",
+    );
+  }
+
+  if (t + colarinho <= baseH) {
+    throw new Error(
+      `O colarinho (${round(colarinho, 1)} mm) não passa da borda da base ` +
+        `(${round(baseH - t, 1)} mm): a tampa não teria onde encaixar. Aumente a altura do ` +
+        "colarinho ou diminua a da base, subindo a tampa.",
+    );
+  }
+
+  return {
+    collarW: widthMm + 2 * t,
+    collarD: depthMm + 2 * t,
+    collarH: colarinho,
+    baseW: lid.widthMm,
+    baseD: lid.depthMm,
+    baseH,
+    neckH: pescoco,
+  };
+}
+
+/**
+ * Área do revestimento do colarinho, em m² — zero fora da família.
+ *
+ * O papel cobre as duas faces das paredes e passa por cima da borda (duas
+ * alturas e uma espessura, pela volta inteira mais a emenda), e ainda forra o
+ * fundo do colarinho.
+ *
+ * ⚠️ Espelha collarWrapAreaInSquareMeters() de BlankCalculator.php.
+ */
+export function collarWrapAreaInSquareMeters(
+  model: BoxModel,
+  widthMm: number,
+  heightMm: number,
+  depthMm: number,
+  thicknessMm: number,
+  lidMm?: LidDimensions | null,
+  alturas: AlturasDoColarinho = {},
+): number {
+  if (!isCollar(model)) return 0;
+
+  const t = thicknessMm;
+  const lid = lidMm ?? defaultLidDimensions(model, widthMm, heightMm, depthMm, t)!;
+  const l = collarLayout(model, widthMm, heightMm, depthMm, t, lid, alturas);
+
+  // Redonda: a volta é a circunferência de fora, e o forro do fundo é um disco
+  // cobrado pelo quadrado de onde sai.
+  const volta = isCylindrical(model) ? Math.PI * l.collarW : 2 * (l.collarW + l.collarD);
+
+  const faixa = (volta + TURN_IN_MM) * (2 * l.collarH + t);
+  const fundo = isCylindrical(model) ? widthMm ** 2 : widthMm * depthMm;
+
+  return (faixa + fundo) / MM2_PER_M2;
 }
 
 /**
@@ -659,6 +619,8 @@ export function blankDimensions(
   thicknessMm = 0,
   /** Medidas efetivas da tampa; null usa a sugestão. */
   lidMm: LidDimensions | null = null,
+  /** Alturas do colarinho e do pescoço; só a família do colarinho lê. */
+  alturas: AlturasDoColarinho = {},
 ): BlankDimensions {
   const t = thicknessMm; // compensação de dobra: cada vinco consome ~1 espessura
 
@@ -717,6 +679,47 @@ export function blankDimensions(
     }
 
     /*
+     * Família do colarinho: base + tampa (mesma seção) + o colarinho, as três
+     * na cruz da tampa solta. ⚠️ Espelha rigidCollarBlank() de BlankCalculator.php.
+     */
+    case "rigid_collar":
+    case "rigid_neck":
+    case "rigid_round_collar":
+    case "rigid_round_neck": {
+      const lid =
+        lidMm ?? defaultLidDimensions(model, widthMm, heightMm, depthMm, t)!;
+      const l = collarLayout(model, widthMm, heightMm, depthMm, t, lid, alturas);
+
+      // Redonda: três copos de cinza enrolado. ⚠️ Mesma ordem do PHP.
+      if (isCylindrical(model)) {
+        const pecas = [
+          roundCup(l.baseW, l.baseH, t),
+          roundCup(lid.widthMm, lid.heightMm, t),
+          roundCup(widthMm, l.collarH, t),
+        ];
+
+        const totalArea = pecas.reduce((soma, p) => soma + p.area, 0);
+        const width = Math.max(...pecas.map((p) => p.corpo));
+
+        return { width, height: totalArea / width };
+      }
+
+      const baseW = l.baseW + 2 * l.baseH + 2 * t + RIGID_TRIM_MM;
+      const baseH = l.baseD + 2 * l.baseH + 2 * t + RIGID_TRIM_MM;
+
+      const lidW = lid.widthMm + 2 * lid.heightMm + 2 * t + RIGID_TRIM_MM;
+      const lidH = lid.depthMm + 2 * lid.heightMm + 2 * t + RIGID_TRIM_MM;
+
+      const colarW = widthMm + 2 * l.collarH + 2 * t + RIGID_TRIM_MM;
+      const colarH = depthMm + 2 * l.collarH + 2 * t + RIGID_TRIM_MM;
+
+      const totalArea = baseW * baseH + lidW * lidH + colarW * colarH;
+      const width = Math.max(baseW, lidW, colarW);
+
+      return { width, height: totalArea / width };
+    }
+
+    /*
      * Caixa livro: capa de painéis + berço de quatro paredes.
      *
      * A CANALETA NÃO ENTRA AQUI, e é o que separa este modelo dos demais: os
@@ -750,24 +753,23 @@ export function blankDimensions(
       return { width, height: totalArea / width };
     }
 
-    case "sleeve":
-      return {
-        width: 2 * (widthMm + depthMm) + GLUE_FLAP_MM + 4 * t,
-        height: heightMm,
-      };
-
     case "pouch":
       return {
         width: widthMm + 2 * SEAL_MM,
         height: 2 * heightMm + depthMm + 2 * SEAL_MM,
       };
 
+    case "sleeve":
     case "drawer": {
-      // Caixa gaveta: gaveta interna (bandeja) + luva externa.
+      // Caixa luva e caixa gaveta: gaveta interna (bandeja) + luva externa.
       //
       // A luva envolve a gaveta JÁ MONTADA — vence as paredes dela (duas
       // espessuras por eixo) mais a folga de deslize. Dimensioná-la pela
       // caixa "por fora" produziria uma gaveta que não entra.
+      //
+      // A única diferença entre os dois é o FUNDO da luva: a caixa luva é
+      // aberta nas duas pontas, a gaveta tem um painel do tamanho da boca
+      // fechando a de trás. Espelha BlankCalculator::luvaComGavetaBlank().
       const gavetaW = widthMm + 2 * heightMm + 2 * t;
       const gavetaH = depthMm + 2 * heightMm + 2 * t;
 
@@ -777,81 +779,14 @@ export function blankDimensions(
       const luvaW = 2 * (secaoLargura + secaoAltura) + GLUE_FLAP_MM;
       const luvaH = depthMm;
 
-      const totalArea = gavetaW * gavetaH + luvaW * luvaH;
+      let totalArea = gavetaW * gavetaH + luvaW * luvaH;
+
+      if (model === "drawer") {
+        totalArea += secaoLargura * secaoAltura;
+      }
       const width = Math.max(gavetaW, luvaW);
 
       return { width, height: totalArea / width };
-    }
-
-    case "mailer": {
-      /*
-       * Mailer box (RETT): uma chapa só, die-cut, dobrada sem cola.
-       *
-       * A soma abaixo percorre painel a painel, na ordem em que `mailer.py`
-       * os cria — e é a MESMA decomposição que o MailerMesh desenha. É o
-       * critério escolhido para este modelo: o que aparece na tela é o que
-       * entra na conta. Um painel que existe no preço e não no desenho (ou o
-       * contrário) é uma divergência que nenhum teste deste projeto enxerga,
-       * porque a paridade automática compara PHP com TS, nunca preço com
-       * figura.
-       *
-       * Recortes internos — fendas, entalhe de dedo, chanfros — não são
-       * descontados: são aparas que o percentual de desperdício já cobre.
-       */
-
-      const L = mailerLayout(widthMm, heightMm, depthMm, t);
-
-      const area =
-        // Fundo. As quatro fendas que recebem as linguetas são recorte
-        // INTERNO: a chapa precisou existir inteira, e a apara delas fica no
-        // percentual de desperdício, como o entalhe e os chanfros.
-        L.widthMm * L.depthMm +
-        // Paredes frontal e traseira. A frontal é mais estreita de propósito:
-        // ela recua para dar passagem à barbatana, que desce no plano da tampa.
-        2 * L.xWallFrontMm * L.wallMm +
-        2 * L.xTabHingeMm * L.wallMm +
-        // Abas laterais das duas paredes, alojadas no bolso do rolo.
-        4 * (L.wallTabMm * L.wallMm) +
-        // Painel da tampa, do vinco traseiro até uma espessura além da frente.
-        2 * L.xLidMm * L.lidMm +
-        // Abas laterais da tampa, com a ponta dianteira chanfrada para liberar
-        // o bolso onde a barbatana entra.
-        2 *
-          ((L.lidFlapEndMm - L.lidFlapStartMm) * L.lidFlapMm -
-            (L.lidFlapChamferXMm * L.lidFlapChamferYMm) / 2) +
-        // Língua frontal, que desce por fora da parede.
-        2 * L.xLidMm * L.frontFlapMm +
-        /*
-         * As duas barbatanas, contadas pelo retângulo que as envolve.
-         *
-         * O contorno real é bézier, e a área exata exigiria o mesmo shoelace
-         * em PHP e em TS para a paridade fechar. Não vale: a apara da curva
-         * está DENTRO do retângulo que a faca precisa liberar de qualquer
-         * jeito, e é o mesmo critério já usado para o entalhe e os chanfros.
-         */
-        2 * (L.finOutMm * L.finBandMm) +
-        /*
-         * O rolo, assinatura do modelo e o motivo de a mailer ser rígida: a
-         * lateral sobe (externa), dobra 180° no topo (a ponte engole duas
-         * espessuras) e desce por dentro até o piso (interna). Três painéis de
-         * verdade — por isso cada milímetro de altura pesa aqui muito mais que
-         * num RSC, onde a lateral é uma chapa só.
-         */
-        2 * (L.depthMm * L.wallMm) +
-        2 * (L.depthMm * L.bridgeMm) +
-        2 * (2 * L.yInnerMm * L.wallMm) +
-        // As quatro linguetas que prendem o rolo ao fundo.
-        4 * ((L.slotEndMm - L.slotStartMm) * L.lockMm);
-
-      /*
-       * Largura real da chapa, direto do `faca_mm` do script: metade da caixa
-       * mais a coluna inteira do rolo (externa + ponte + interna + lingueta),
-       * dos dois lados.
-       */
-      const width =
-        L.widthMm + 2 * (L.wallMm + L.bridgeMm + L.wallMm + L.lockMm);
-
-      return { width, height: area / width };
     }
 
     case "tube": {
@@ -1192,6 +1127,7 @@ export function calculatePricing({
   let netWrapAreaPerUnit: number;
   let grossWrapAreaPerUnit: number;
   let wrapCost: number;
+  let netCollarWrapAreaPerUnit = 0;
 
   if (isFree(spec.box_model)) {
     /*
@@ -1235,6 +1171,7 @@ export function calculatePricing({
       spec.depth_mm,
       material.thickness_mm ?? 0,
       lid,
+      alturasDoColarinho(spec),
     );
 
     netAreaPerUnit = (blank.width * blank.height) / MM2_PER_M2;
@@ -1274,12 +1211,38 @@ export function calculatePricing({
       spec.depth_mm,
       material.thickness_mm ?? 0,
       lid,
+      alturasDoColarinho(spec),
     );
 
     grossWrapAreaPerUnit = netWrapAreaPerUnit * (1 + spec.waste_percent / 100);
 
     wrapCost =
       spec.wrap_cost_per_m2 == null ? 0 : grossWrapAreaPerUnit * spec.wrap_cost_per_m2;
+
+    /*
+     * Revestimento do colarinho: área própria, preço próprio. Sem material
+     * próprio ele é revestido — e cobrado — com o papel da caixa; sem papel
+     * nenhum, nada. ⚠️ Mesma ordem de contas do PricingEngine.php.
+     */
+    netCollarWrapAreaPerUnit = collarWrapAreaInSquareMeters(
+      spec.box_model,
+      spec.width_mm,
+      spec.height_mm,
+      spec.depth_mm,
+      material.thickness_mm ?? 0,
+      lid,
+      alturasDoColarinho(spec),
+    );
+
+    const custoDoColarinho =
+      isCollar(spec.box_model)
+        ? (spec.collar_wrap_cost_per_m2 ?? spec.wrap_cost_per_m2 ?? null)
+        : null;
+
+    if (custoDoColarinho != null) {
+      wrapCost +=
+        netCollarWrapAreaPerUnit * (1 + spec.waste_percent / 100) * custoDoColarinho;
+    }
   }
 
   const grossAreaTotal = grossAreaPerUnit * spec.quantity;
@@ -1403,6 +1366,7 @@ export function calculatePricing({
     blank_width_mm: round(blank.width, 2),
     blank_height_mm: round(blank.height, 2),
     wrap_area_m2_per_unit: round(netWrapAreaPerUnit, 6),
+    collar_wrap_area_m2_per_unit: round(netCollarWrapAreaPerUnit, 6),
     cradle_area_m2_per_unit: round(cradleAreaPerUnit, 6),
     cradle_volume_m3_per_unit: round(cradleVolumePerUnit, 9),
 
@@ -1496,6 +1460,46 @@ function applyProfitAndTax(
  * Deslocar a vírgula pela notação exponencial em STRING contorna o problema:
  * "81.585e2" é interpretado como exatamente 8158,5.
  */
+/**
+ * Um copo de cinza: corpo enrolado (circunferência da linha média mais o
+ * refile) e disco do diâmetro interno, cobrado pelo quadrado.
+ * ⚠️ Espelha BlankCalculator::roundCup().
+ */
+export function roundCup(
+  diametroInterno: number,
+  altura: number,
+  t: number,
+): { corpo: number; area: number } {
+  const corpo = Math.PI * (diametroInterno + t) + RIGID_TRIM_MM;
+
+  return { corpo, area: corpo * altura + diametroInterno ** 2 };
+}
+
+/**
+ * Revestimento de um copo redondo, em mm²: tira com as duas viradas e a emenda,
+ * mais o disco do fundo. ⚠️ Espelha BlankCalculator::roundWrapPiece().
+ */
+export function roundWrapPiece(diametroInterno: number, altura: number, t: number): number {
+  const tira =
+    (Math.PI * (diametroInterno + 2 * t) + TURN_IN_MM) * (altura + 2 * TURN_IN_MM);
+
+  return tira + (diametroInterno + 2 * t) ** 2;
+}
+
+/**
+ * As alturas da família do colarinho que valem para o modelo escolhido.
+ *
+ * ⚠️ Espelha PricingInput::fromValidated(): cada medida só vale no modelo que
+ * a usa, e uma altura esquecida no formulário de outro modelo não muda nada.
+ */
+function alturasDoColarinho(spec: AlturasDoColarinho & { box_model: BoxModel }): AlturasDoColarinho {
+  return {
+    collar_height_mm:
+      isCollar(spec.box_model) && !isNeck(spec.box_model) ? (spec.collar_height_mm ?? null) : null,
+    neck_height_mm: isNeck(spec.box_model) ? (spec.neck_height_mm ?? null) : null,
+  };
+}
+
 function round(value: number, precision: number): number {
   if (!Number.isFinite(value)) return value;
 

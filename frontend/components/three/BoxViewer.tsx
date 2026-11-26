@@ -432,9 +432,13 @@ function CameraFit({
  */
 const PECA_MOVEL: Partial<Record<BoxModel, string>> = {
   tray: "Tampa",
+  rigid_collar: "Tampa",
+  rigid_neck: "Tampa",
+  rigid_round_collar: "Tampa",
+  rigid_round_neck: "Tampa",
   tube: "Tampa",
+  sleeve: "Gaveta",
   drawer: "Gaveta",
-  mailer: "Tampa",
 };
 
 /**

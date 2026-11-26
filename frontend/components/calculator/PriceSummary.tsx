@@ -238,6 +238,17 @@ export function PriceSummary() {
             />
           )}
 
+          {/* O colarinho tem área própria porque pode ser outro material — é o
+              que a pessoa precisa saber para comprar o veludo ou a camurça.
+              `?? 0`: um resultado guardado antes do modelo existir não tem o
+              campo. */}
+          {(result.collar_wrap_area_m2_per_unit ?? 0) > 0 && (
+            <CostLine
+              label="Revestimento do colarinho"
+              value={`${result.collar_wrap_area_m2_per_unit.toFixed(4)} m²`}
+            />
+          )}
+
           <CostLine
             label={modeloLivre ? "Estrutura no lote" : "Área total"}
             value={`${result.area_m2_total.toFixed(2)} m²`}

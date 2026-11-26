@@ -6,8 +6,7 @@ chapa plana até a caixa fechada.
 
 ## Este arquivo é REFERÊNCIA, não é carregado pelo site
 
-Diferente de [`mailer/box-mailer.blend`](../mailer/), que vira `mailer.glb` e é
-carregado em tempo de execução, a caixa de envio é **desenhada em código** —
+A caixa de envio é **desenhada em código** —
 ver `CaixaEnvioMesh` em
 [`frontend/components/three/BoxMesh.tsx`](../frontend/components/three/BoxMesh.tsx).
 
@@ -21,15 +20,13 @@ ordem:
    nenhum deles: os vincos giram no vazio e a chapa fica plana para sempre.
 
    Isso tinha conserto (separar a malha em doze partes e parentear cada uma ao
-   seu vinco, que é como a mailer já nasce). O que não tinha conserto foi o
-   item seguinte.
+   seu vinco). O que não tinha conserto foi o item seguinte.
 
 2. **O modelo assado se deforma ao ser redimensionado.** O arquivo tem uma
    medida só, e a tela o estica por eixo até a que o usuário digitou. Painel
    alinhado aos eixos aguenta; painel GIRADO, não — escalar mais um eixo que o
-   outro cisalha o retângulo em paralelogramo. A mailer convive com isso porque
-   só a tampa gira. Aqui giram as oito abas, e na pose aberta as quatro de cima
-   ficariam permanentemente tortas.
+   outro cisalha o retângulo em paralelogramo. Aqui giram as oito abas, e na
+   pose aberta as quatro de cima ficariam permanentemente tortas.
 
 Um RSC são doze retângulos. Desenhá-lo em código custa uma função e resolve os
 dois problemas: cada painel nasce com a medida certa em qualquer proporção, a

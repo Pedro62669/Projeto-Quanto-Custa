@@ -320,6 +320,8 @@ export interface QuoteListItem {
     lid_width_mm: number | null;
     lid_depth_mm: number | null;
     lid_height_mm: number | null;
+    collar_height_mm?: number | null;
+    neck_height_mm?: number | null;
     cradle_type: string | null;
     cradle_rows: number | null;
     cradle_columns: number | null;
@@ -433,6 +435,8 @@ export interface TechnicalSheet {
   cut_template: {
     structure: CutPiece[];
     wrap: CutPiece[];
+    /** Só na caixa com colarinho: a folha do forro, que pode ser outro material. */
+    collar_wrap?: CutPiece[];
     notes?: string[];
     [key: string]: unknown;
   };

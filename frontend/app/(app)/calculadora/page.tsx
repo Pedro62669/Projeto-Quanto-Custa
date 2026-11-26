@@ -70,6 +70,17 @@ export default function CalculadoraPage() {
   const dimensions = useQuoteStore(useShallow(selectDimensions));
   const material = useQuoteStore(useShallow(selectActiveMaterial));
 
+  // A cor do forro do colarinho, quando ele tem material próprio. Lida como
+  // string, e não como o material inteiro: o seletor devolve um valor estável
+  // e o visualizador só redesenha quando a cor muda de fato.
+  const corDoColarinho = useQuoteStore((s) => {
+    const linha = s.spec.components?.find((c) => c.role === "collar_wrap");
+
+    return linha
+      ? (s.materials.find((m) => m.id === linha.material_id)?.color_hex ?? null)
+      : null;
+  });
+
   const hasResult = useQuoteStore((s) => s.preview !== null || s.confirmed !== null);
 
   // No modelo livre não há geometria a renderizar — e não montar o <BoxViewer />
@@ -138,12 +149,15 @@ export default function CalculadoraPage() {
             lidWidthMm={dimensions.lidWidthMm}
             lidDepthMm={dimensions.lidDepthMm}
             lidHeightMm={dimensions.lidHeightMm}
+            collarHeightMm={dimensions.collarHeightMm}
+            neckHeightMm={dimensions.neckHeightMm}
             // Espessura real do material: vira a espessura visível das
             // paredes, para que a caixa oca mostre o que foi escolhido.
             thicknessMm={material?.thickness_mm}
             colorHex={material?.color_hex}
             textureUrl={material?.texture_url}
             materialLabel={material?.name}
+            collarColorHex={corDoColarinho}
           />
         )}
       </section>

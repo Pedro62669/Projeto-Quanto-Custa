@@ -72,9 +72,9 @@ colagem e de fechamento que se sobrepõem. `BlankCalculator` usa a planificaçã
 real de cada modelo. Somar as 6 faces subestima o consumo num RSC em 15–30% —
 o suficiente para o orçamento sair no prejuízo.
 
-**Sete modelos, sete planificações.** Caixa americana (RSC), caixa com tampa,
-luva, saco, tubo cilíndrico, caixa gaveta e mailer box — cada um com sua
-fórmula de blank em `BlankCalculator`.
+**Seis modelos, seis planificações.** Caixa americana (RSC), caixa com tampa,
+caixa luva, saco, tubo cilíndrico e caixa gaveta — cada um com sua fórmula de
+blank em `BlankCalculator`.
 
 O **tubo** reaproveita `width_mm` como diâmetro e ignora a profundidade: num
 cilindro as duas SÃO a mesma medida, então a caixa envolvente continua
@@ -84,60 +84,35 @@ a face externa percorrer caminho maior que a interna. Os discos de fundo e
 tampa são cobrados pelo QUADRADO que os circunscreve — recortar um disco
 descarta os cantos, e esse descarte é consumo real de matéria-prima.
 
-A **gaveta** são duas peças: a luva envolve a gaveta JÁ MONTADA, vencendo as
-paredes dela e a folga de deslize. Dimensioná-la pela caixa "por fora"
-produziria uma gaveta que não entra na própria luva.
+A **caixa luva** e a **caixa gaveta** são as mesmas duas peças: uma gaveta e a
+luva que a envolve JÁ MONTADA, vencendo as paredes dela e a folga de deslize.
+Dimensioná-la pela caixa "por fora" produziria uma gaveta que não entra na
+própria luva. A diferença entre os dois é o fundo: a luva da caixa luva é
+aberta nas duas pontas, a da caixa gaveta tem um painel fechando a de trás.
 
-A **mailer box** (RETT) é uma chapa só, cortada em faca e dobrada sem cola, e é
-o único modelo que o preview **não desenha**: ele CARREGA a peça que o cliente
-modelou no Blender.
+A **caixa tampa solta com colarinho** é cartonagem rígida em três peças: base,
+tampa e o colarinho, uma bandeja (fundo e quatro paredes) assentada dentro da
+base e mais alta que ela. A tampa desce por fora do colarinho até a borda da
+base, e base e tampa têm a mesma seção — fechada, as paredes alinham. A altura
+do colarinho é ajustável (`collar_height_mm`): por padrão vai até o teto da
+tampa, mas pode ser menor, desde que passe da borda da base.
 
-`mailer/box-mailer.blend` é o modelo; `mailer/export_gltf.py` o converte em
-glTF (Blender headless, comando no cabeçalho do script) e o resultado vai para
-`frontend/public/models/mailer.glb`, ~165 KB. Vem tudo junto: hierarquia de
-vincos, espessura já aplicada pelo SOLIDIFY e a animação de dobra quadro a
-quadro. O slider de abertura não gira painel nenhum — ele posiciona o mixer da
-animação entre dois instantes da timeline (220 e 312, a 24 fps), que é o trecho
-do FECHO: tampa desce, barbatanas dobram, língua entra.
+A **caixa com pescoço** é a mesma construção com outro fecho: a tampa pousa no
+topo do colarinho e não desce até a base, deixando o pescoço à mostra. Ali se
+ajusta a altura do pescoço (`neck_height_mm`, 15% da altura por padrão), e o
+colarinho sempre vai ao teto.
 
-**Existiu uma versão procedural, e a lição de por que ela caiu vale mais que o
-código dela.** O `MailerMesh` reconstruía a peça a partir das razões da faca,
-portadas de `mailer/mailer.py` — e ficou fiel ao script, painel a painel. Só
-que o script no disco é uma versão ANTERIOR do modelo: no `.blend` a língua tem
-84,5 onde ele tem 70, a barbatana 31,8×38,8 onde ele tem 20×28, a aba da tampa
-204 onde ele tem 225. O desenho estava certo em relação à fonte errada, e
-nenhuma verificação pegaria isso — só o olho de quem modelou. **Quem for
-conferir a mailer, meça o `.blend` (ou o `.glb`), nunca o `.py`.**
+Os dois existem também em versão **redonda** (`rigid_round_collar` e
+`rigid_round_neck`): a mesma geometria em cilindro, com a largura como
+diâmetro. Cada peça vira um copo — corpo de cinza enrolado e disco —, nas
+convenções do tubo: o corpo pela circunferência da linha média, o disco cobrado
+pelo quadrado de onde é recortado.
 
-**O preço soma os painéis MEDIDOS no modelo.** As razões em `mailerLayout()`
-saíram do glTF, painel a painel, e a soma fecha a 1,3% da área do modelo. A
-diferença é toda das duas convenções de recorte interno, ambas deliberadas: as
-quatro fendas do fundo e a curva da barbatana não são descontadas, porque a
-chapa precisou existir inteira e a apara já está no percentual de desperdício.
-
-Desenho e preço continuam de acordo por CONSTRUÇÃO — as duas medidas vêm do
-mesmo modelo —, e não por compartilharem código. Mexeu no `.blend`, remeça: a
-paridade automática compara PHP com TS, nunca o preço com a figura.
-
-As medidas digitadas são as INTERNAS. A conversão para os planos de dobra soma
-a folga que cada camada rouba do vão livre (5t na largura, t na profundidade,
-t/2 na altura). Somar, e não subtrair, é o que mantém a mailer coerente com o
-resto do motor, onde papelão mais grosso sempre pede blank maior — tratando o
-digitado como externo, a caixa encolhia por dentro e o preço caía junto.
-
-**O que carregar um modelo assado custa.** Ele tem uma medida só, então
-redimensionar é escalar por eixo. Fechada, todo painel está alinhado aos eixos
-e a escala é exata. Aberta, a tampa está girada, e esticar um eixo mais que o
-outro a CISALHA: numa caixa muito mais alta que o modelo (300 de altura contra
-80) ela sobe bem além do que subiria de verdade. Por isso o enquadramento MEDE
-a peça montada em vez de estimá-la — a conta analítica valia para a versão
-procedural, onde a tampa girava rígida.
-
-Duas armadilhas de ordem, as duas já pagas: as ações da animação precisam tocar
-ANTES da medição (senão ela mede a chapa plana, quase o triplo do comprimento
-da caixa, e a peça sai minúscula), e o fator de ajuste é o máximo do PRODUTO
-eixo a eixo, não o produto dos máximos.
-
+Nos quatro, o colarinho é revestido à parte — paredes dos dois lados e o fundo —
+e pode ser de outro material (o papel `collar_wrap` na lista de materiais); sem
+ele, usa o revestimento da caixa. A geometria inteira sai de `collarLayout()`,
+nos dois motores, e é a mesma que o gabarito de corte e o 3D usam. Combinação
+que não fecha a caixa é recusada com a explicação do que mudar.
 
 Cuidado com invariantes fáceis: "duas peças custam mais que uma" é **falso**.
 Numa caixa larga e rasa as abas do RSC valem meia profundidade cada, dominam o
@@ -153,8 +128,8 @@ tampa informada entra no **plano de corte**, não só no desenho: caso contrári
 uma tampa mais alta sairia de graça.
 
 **Abrir a caixa é câmera, não especificação.** O slider de abertura anima a
-peça móvel do modelo: a gaveta deslizando, a tampa telescópica da bandeja e do
-tubo, e a tampa articulada da mailer. Modelos sem peça móvel (RSC, luva, saco)
+peça móvel do modelo: a gaveta deslizando (na caixa luva e na caixa gaveta) e
+a tampa telescópica da bandeja e do tubo. Modelos sem peça móvel (saco)
 não recebem o controle — um slider inerte mentiria sobre o que faz.
 
 O estado mora no `BoxViewer`, não na store do orçamento: é da mesma família
@@ -192,7 +167,7 @@ A raiz do repositório **não é uma aplicação** — é o guarda-chuva dos doi
 projetos, com um `package.json` que serve só de atalho:
 
 ```bash
-npm run dev          # sobe API (:8000) e frontend (:3000) juntos
+npm run dev          # sobe API (:8001) e frontend (:3000) juntos
 npm test             # 77 testes PHP + tipos, lint, paridade e build do front
 npm run test:e2e     # navegador real (exige os servidores no ar)
                      # credenciais: E2E_EMAIL / E2E_PASSWORD
@@ -204,7 +179,7 @@ Rodar cada lado isoladamente também funciona: `cd backend && php artisan serve`
 e `cd frontend && npm run dev`.
 
 > O `npm run dev` roda um preflight (`scripts/preflight.mjs`) que checa as
-> portas 3000 e 8000 antes de subir. Como o runner usa `--kill-others`, uma
+> portas 3000 e 8001 antes de subir. Como o runner usa `--kill-others`, uma
 > porta ocupada derrubaria os dois servidores com uma mensagem que não diz o
 > que fazer — o preflight nomeia o processo e entrega o `kill` pronto.
 
@@ -255,7 +230,7 @@ php artisan serve
 ```bash
 cd frontend
 npm install
-echo 'NEXT_PUBLIC_API_URL=http://localhost:8000/api' > .env.local
+echo 'NEXT_PUBLIC_API_URL=http://localhost:8001/api' > .env.local
 npm run dev     # → http://localhost:3000
 ```
 

@@ -20,7 +20,15 @@ enum BoxModel: string
     /** Bandeja / caixa com tampa solta (base + tampa telescópica). */
     case Tray = 'tray';
 
-    /** Luva ou cinta que envolve o produto (sem tampo nem fundo). */
+    /**
+     * Caixa luva: uma gaveta que desliza dentro de uma luva ABERTA NAS DUAS
+     * PONTAS — empurra-se por um lado e ela sai pelo outro.
+     *
+     * Mesmas duas peças da caixa gaveta, e é exatamente essa a diferença
+     * entre elas: a luva daqui é um tubo, a da gaveta tem fundo. As medidas
+     * informadas são as INTERNAS da gaveta, e a luva é dimensionada em volta
+     * dela, vencendo a espessura das paredes e a folga de deslize.
+     */
     case Sleeve = 'sleeve';
 
     /** Saco / envelope: duas faces planas seladas nas bordas. */
@@ -38,28 +46,14 @@ enum BoxModel: string
     case Tube = 'tube';
 
     /**
-     * Caixa gaveta (tipo fósforo): luva externa + gaveta que desliza dentro.
+     * Caixa gaveta: a caixa luva com o FUNDO da luva fechado.
      *
-     * São duas peças independentes. As dimensões informadas são as INTERNAS
-     * da gaveta — o espaço útil —, e a luva é dimensionada em volta dela,
-     * vencendo a espessura das paredes e a folga de deslize.
+     * A gaveta só sai pela frente. São duas peças independentes, e a luva
+     * leva um painel a mais que a da caixa luva — o fundo, do tamanho da boca
+     * por onde a gaveta passa. As dimensões informadas são as INTERNAS da
+     * gaveta, como na caixa luva.
      */
     case Drawer = 'drawer';
-
-    /**
-     * Mailer box (RETT — roll end tuck top): a caixa de e-commerce.
-     *
-     * Uma chapa só, cortada em faca e dobrada sem cola: fundo, paredes e
-     * tampa saem da mesma peça. A tampa é ARTICULADA na parede traseira — não
-     * é peça separada — e fecha por uma banda frontal com lingueta que entra
-     * na caixa.
-     *
-     * O que define o custo é o ROLO: as laterais e a parede frontal sobem,
-     * dobram 180° no topo e descem por dentro, formando parede dupla de canto
-     * liso. É daí que vem a rigidez do modelo — e o motivo de uma mailer
-     * consumir bem mais material que um RSC de mesma medida.
-     */
-    case Mailer = 'mailer';
 
     /**
      * Caixa tampa solta (telescópica clássica) — CARTONAGEM RÍGIDA.
@@ -79,6 +73,52 @@ enum BoxModel: string
      * própria mais o vão de encaixe.
      */
     case RigidTelescopic = 'rigid_telescopic';
+
+    /**
+     * Caixa tampa solta COM COLARINHO — cartonagem rígida, três peças.
+     *
+     * Base, tampa e, entre as duas, o colarinho: uma bandeja de cinza (fundo e
+     * quatro paredes) assentada DENTRO da base e mais alta que ela. A tampa
+     * desce por fora do colarinho até pousar na borda da base, e a caixa fecha
+     * com as paredes das duas alinhadas — nada sobra para fora, diferente da
+     * tampa solta comum, em que a tampa é maior que a base.
+     *
+     * O colarinho é revestido à parte, e pode ser de outro material: é o
+     * forro que aparece ao abrir (veludo, camurça). Sem material próprio ele
+     * usa o revestimento da caixa. A altura dele é ajustável: por padrão vai
+     * até o teto da tampa, mas pode ser mais baixo, desde que ainda passe da
+     * borda da base — é ali que a tampa encaixa.
+     *
+     * As medidas informadas são as INTERNAS — o vão dentro do colarinho, do
+     * fundo dele ao teto da tampa. Ver BlankCalculator::collarLayout().
+     */
+    case RigidCollar = 'rigid_collar';
+
+    /**
+     * Caixa com PESCOÇO — o colarinho que não fecha até o fim.
+     *
+     * A mesma construção da caixa com colarinho, com uma diferença no fecho: a
+     * tampa não desce até a base. Ela pousa no TOPO do colarinho, e entre a
+     * borda da tampa e a da base fica uma faixa do colarinho à mostra — o
+     * pescoço, que é parte do desenho da caixa (costuma ser de outra cor).
+     *
+     * Por isso aqui quem se ajusta é a altura do pescoço, e não a do colarinho:
+     * o colarinho sempre vai até o teto da tampa, porque é nele que ela apoia.
+     */
+    case RigidNeck = 'rigid_neck';
+
+    /**
+     * Caixa REDONDA com colarinho — a caixa com colarinho em cilindro.
+     *
+     * Mesma construção e mesmas regras: base, colarinho com fundo e tampa, com
+     * as paredes da base e da tampa alinhadas. Cada peça é um copo: corpo de
+     * cinza enrolado e um disco de fundo (ou de teto, na tampa). A largura é o
+     * DIÂMETRO interno; a profundidade é ignorada, como no tubo.
+     */
+    case RigidRoundCollar = 'rigid_round_collar';
+
+    /** Caixa REDONDA com pescoço — a caixa com pescoço em cilindro. */
+    case RigidRoundNeck = 'rigid_round_neck';
 
     /**
      * Caixa livro — CARTONAGEM RÍGIDA, capa inteiriça.
@@ -177,12 +217,15 @@ enum BoxModel: string
         return match ($this) {
             self::Rsc => 'Caixa americana (RSC)',
             self::Tray => 'Caixa com tampa',
-            self::Sleeve => 'Luva / cinta',
+            self::Sleeve => 'Caixa luva',
             self::Pouch => 'Saco / envelope',
             self::Tube => 'Tubo / lata cilíndrica',
             self::Drawer => 'Caixa gaveta',
-            self::Mailer => 'Mailer box (e-commerce)',
             self::RigidTelescopic => 'Caixa tampa solta (rígida)',
+            self::RigidCollar => 'Caixa tampa solta com colarinho',
+            self::RigidNeck => 'Caixa com pescoço',
+            self::RigidRoundCollar => 'Caixa redonda com colarinho',
+            self::RigidRoundNeck => 'Caixa redonda com pescoço',
             self::RigidBook => 'Caixa livro (rígida)',
             self::RigidBookFlap => 'Caixa livro com aba (rígida)',
             self::RigidMagnet => 'Caixa ímã (rígida)',
@@ -248,7 +291,7 @@ enum BoxModel: string
      */
     public function isRigid(): bool
     {
-        return $this === self::RigidTelescopic || $this->isBook();
+        return $this === self::RigidTelescopic || $this->isCollar() || $this->isBook();
     }
 
     /**
@@ -259,13 +302,40 @@ enum BoxModel: string
      */
     public function isCylindrical(): bool
     {
-        return $this === self::Tube;
+        return in_array($this, [self::Tube, self::RigidRoundCollar, self::RigidRoundNeck], true);
     }
 
     /** Modelos que têm uma tampa como peça separada. */
     public function hasSeparateLid(): bool
     {
-        return in_array($this, [self::Tray, self::Tube, self::RigidTelescopic], true);
+        return in_array($this, [self::Tray, self::Tube, self::RigidTelescopic], true) || $this->isCollar();
+    }
+
+    /**
+     * Família do colarinho: base, tampa e o colarinho entre as duas.
+     *
+     * Quem consome: o BlankCalculator (a geometria é uma só, ver
+     * collarLayout()), o gabarito de corte e a UI, que oferece o revestimento
+     * próprio do colarinho.
+     */
+    public function isCollar(): bool
+    {
+        return in_array(
+            $this,
+            [self::RigidCollar, self::RigidNeck, self::RigidRoundCollar, self::RigidRoundNeck],
+            true,
+        );
+    }
+
+    /**
+     * A tampa pousa no topo do colarinho e deixa o pescoço à mostra?
+     *
+     * Decide qual altura o modelo deixa ajustar: o pescoço aqui, o colarinho
+     * nos demais da família. Ver BlankCalculator::collarLayout().
+     */
+    public function isNeck(): bool
+    {
+        return $this === self::RigidNeck || $this === self::RigidRoundNeck;
     }
 
     /**
@@ -277,14 +347,12 @@ enum BoxModel: string
         return match ($this) {
             self::Rsc => 2.5,
             self::Tray => 4.0,
-            self::Sleeve => 1.2,
+            // Duas peças montadas separadamente: leva mais tempo que um RSC.
+            self::Sleeve => 4.5,
             self::Pouch => 1.0,
             self::Tube => 3.0,
-            // Duas peças montadas separadamente: leva mais tempo que um RSC.
-            self::Drawer => 4.5,
-            // Sai da faca pronta: dobra e trava, sem cola nem fita. É o
-            // modelo mais rápido de montar entre as caixas rígidas.
-            self::Mailer => 2.0,
+            // A caixa luva mais o fundo da luva, colado e revestido à parte.
+            self::Drawer => 5.0,
             /*
              * O modelo mais lento da lista, e por larga margem: são duas peças
              * de cinza esquadrejadas e coladas, e depois duas operações de
@@ -292,6 +360,19 @@ enum BoxModel: string
              * manual que não tem como acelerar com faca melhor.
              */
             self::RigidTelescopic => 12.0,
+
+            // A tampa solta mais uma peça inteira: o colarinho é cortado,
+            // revestido dos dois lados e colado em esquadro dentro da base.
+            self::RigidCollar => 16.0,
+
+            // O pescoço fica À MOSTRA: o revestimento dele não tem onde
+            // esconder emenda, e a altura precisa sair igual nos quatro lados.
+            self::RigidNeck => 17.0,
+
+            // Redondas: enrolar o cinza e revestir uma parede curva sem rugas é
+            // mais lento que colar painéis planos em esquadro.
+            self::RigidRoundCollar => 18.0,
+            self::RigidRoundNeck => 19.0,
 
             /*
              * Mais lenta que a tampa solta: além das duas operações de

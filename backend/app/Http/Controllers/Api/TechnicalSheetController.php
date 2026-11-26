@@ -8,6 +8,7 @@ use App\Enums\ComponentRole;
 use App\Http\Controllers\Controller;
 use App\Models\Material;
 use App\Models\Quote;
+use App\Services\Pricing\BlankCalculator;
 use App\Services\Production\CutTemplateCalculator;
 use App\Services\Production\NestingCalculator;
 use Illuminate\Http\JsonResponse;
@@ -55,11 +56,25 @@ class TechnicalSheetController extends Controller
             heightMm: (float) $quote->height_mm,
             depthMm: (float) $quote->depth_mm,
             thicknessMm: $thickness,
-            lidMm: $quote->lid_width_mm !== null ? [
-                'width' => (float) $quote->lid_width_mm,
-                'depth' => (float) $quote->lid_depth_mm,
-                'height' => (float) $quote->lid_height_mm,
-            ] : null,
+            /*
+             * A tampa resolvida eixo a eixo, como o motor resolveu ao
+             * precificar. Exigir as três medidas juntas ignorava a tampa de quem
+             * mudou só a altura — e na família do colarinho é justamente a
+             * altura da tampa que decide a altura da base.
+             */
+            lidMm: (new BlankCalculator(thicknessMm: $thickness))->resolveLidDimensions(
+                $quote->box_model,
+                (float) $quote->width_mm,
+                (float) $quote->height_mm,
+                (float) $quote->depth_mm,
+                [
+                    'width' => $quote->lid_width_mm !== null ? (float) $quote->lid_width_mm : null,
+                    'depth' => $quote->lid_depth_mm !== null ? (float) $quote->lid_depth_mm : null,
+                    'height' => $quote->lid_height_mm !== null ? (float) $quote->lid_height_mm : null,
+                ],
+            ),
+            collarHeightMm: $quote->collar_height_mm !== null ? (float) $quote->collar_height_mm : null,
+            neckHeightMm: $quote->neck_height_mm !== null ? (float) $quote->neck_height_mm : null,
 
             /*
              * As peças do modelo livre saem do SNAPSHOT pela mesma razão que a
@@ -316,8 +331,27 @@ class TechnicalSheetController extends Controller
 
         $revestimento = $this->comoPecasDeCorte($gabarito['wrap'] ?? []);
 
+        /*
+         * O colarinho é cortado da folha DELE quando tem material próprio, e da
+         * folha do revestimento quando não tem — que é exatamente como o motor
+         * o cobrou. Na mesma folha, as peças entram no mesmo plano: separá-las
+         * desperdiçaria a sobra de uma na outra.
+         */
+        $colarinho = $this->comoPecasDeCorte($gabarito['collar_wrap'] ?? []);
+        $materialDoColarinho = $quote->components
+            ->first(fn ($c) => $c->component_role === ComponentRole::CollarWrap)
+            ?->material;
+
+        if ($colarinho !== [] && $materialDoColarinho === null) {
+            $revestimento = [...$revestimento, ...$colarinho];
+        }
+
         if ($revestimento !== [] && $quote->wrapMaterial !== null) {
             $grupos[] = ['material' => $quote->wrapMaterial, 'parts' => $revestimento];
+        }
+
+        if ($colarinho !== [] && $materialDoColarinho !== null) {
+            $grupos[] = ['material' => $materialDoColarinho, 'parts' => $colarinho];
         }
 
         return $grupos;
@@ -352,8 +386,14 @@ class TechnicalSheetController extends Controller
     {
         $linhas = [];
 
-        foreach (['structure' => 'Papelão cinza', 'wrap' => 'Revestimento'] as $papel => $rotulo) {
-            foreach ($gabarito[$papel] as $peca) {
+        $papeis = [
+            'structure' => 'Papelão cinza',
+            'wrap' => 'Revestimento',
+            'collar_wrap' => 'Revestimento do colarinho',
+        ];
+
+        foreach ($papeis as $papel => $rotulo) {
+            foreach ($gabarito[$papel] ?? [] as $peca) {
                 $linhas[] = [
                     'material_role' => $papel,
                     'material_label' => $rotulo,
@@ -375,6 +415,12 @@ class TechnicalSheetController extends Controller
          */
         foreach ($quote->components as $componente) {
             $papel = $componente->component_role;
+
+            // O revestimento do colarinho é CORTADO: já saiu acima, peça a
+            // peça, com a medida da folha. Aqui ele viraria "1 unidade".
+            if ($papel === ComponentRole::CollarWrap) {
+                continue;
+            }
 
             $linhas[] = [
                 'material_role' => $papel->value,

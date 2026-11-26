@@ -30,6 +30,15 @@ enum ComponentRole: string
     case Wrap = 'wrap';
 
     /**
+     * Revestimento do COLARINHO — só na caixa com colarinho.
+     *
+     * É o forro que aparece quando a tampa sai (veludo, camurça), e por isso
+     * costuma ser outro material que o da caixa. Opcional: sem ele, o
+     * colarinho usa o revestimento da caixa. Consome área como o revestimento.
+     */
+    case CollarWrap = 'collar_wrap';
+
+    /**
      * Ferragem: ímã, fecho, fita de cetim, rebite.
      *
      * Cobrada por PEÇA, não por área. Um ímã de 6×2mm tem área irrelevante e
@@ -52,6 +61,7 @@ enum ComponentRole: string
         return match ($this) {
             self::Structure => 'Estrutura (papelão cinza)',
             self::Wrap => 'Revestimento',
+            self::CollarWrap => 'Revestimento do colarinho',
             self::Hardware => 'Ferragem (ímãs, fechos)',
             self::Cradle => 'Berço de acomodação',
         };
@@ -60,6 +70,6 @@ enum ComponentRole: string
     /** Cobrado por área (m²) ou por peça? */
     public function isAreaBased(): bool
     {
-        return $this === self::Structure || $this === self::Wrap;
+        return in_array($this, [self::Structure, self::Wrap, self::CollarWrap], true);
     }
 }

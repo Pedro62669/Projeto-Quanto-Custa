@@ -19,7 +19,7 @@ import {
   selectComponents,
   useQuoteStore,
 } from "@/store/useQuoteStore";
-import { isMagnet, isRigid } from "@/lib/pricing/engine";
+import { isCollar, isMagnet, isRigid } from "@/lib/pricing/engine";
 import { formatCurrency } from "@/lib/rotulos";
 import type { ComponentInput, CradleType, Material } from "@/lib/pricing/types";
 
@@ -130,6 +130,20 @@ export function ListaDeMateriais() {
           />
         )}
 
+        {/*
+          O colarinho é revestido à parte só quando o forro é OUTRO material
+          (veludo, camurça). Sem esta linha ele usa o revestimento da caixa —
+          por isso é um botão a mais, e não um campo obrigatório.
+        */}
+        {isCollar(boxModel) && (
+          <BotaoAdicionar
+            rotulo="Revestimento do colarinho"
+            habilitado={podeRevestir}
+            motivo="Cadastre um papel ou tecido medido em m²."
+            onClick={() => addComponent("collar_wrap")}
+          />
+        )}
+
         {isMagnet(boxModel) && (
           <BotaoAdicionar
             rotulo="Ferragem"
@@ -186,6 +200,7 @@ function BotaoAdicionar({
 
 const ROTULO_PAPEL: Record<ComponentInput["role"], string> = {
   wrap: "Revestimento",
+  collar_wrap: "Revestimento do colarinho",
   hardware: "Ferragem",
   cradle: "Berço",
 };

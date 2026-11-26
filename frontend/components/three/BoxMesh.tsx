@@ -6,13 +6,11 @@ import {
   useRef,
   useMemo,
   useEffect,
-  useLayoutEffect,
-  useState,
   Suspense,
   type ReactNode,
 } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Edges, useTexture, useGLTF, useAnimations } from "@react-three/drei";
+import { Edges, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import type { BoxModel } from "@/lib/pricing/types";
 import {
@@ -21,8 +19,14 @@ import {
   hasSeparateLid,
   isBook,
   bookLayout,
-  mailerLayout,
+  collarLayout,
+  defaultLidDimensions,
+  isCollar,
+  isNeck,
+  type AlturasDoColarinho,
   suggestedMagnets,
+  type CollarLayout,
+  type LidDimensions,
 } from "@/lib/pricing/engine";
 
 /**
@@ -117,31 +121,39 @@ export interface BoxMeshProps extends BoxDimensions {
   lidWidthMm?: number | null;
   lidDepthMm?: number | null;
   lidHeightMm?: number | null;
+
+  /**
+   * Cor do colarinho — só na caixa com colarinho, quando ele tem material
+   * próprio (o forro de veludo, de camurça). Ausente, ele sai na cor da caixa.
+   */
+  collarColorHex?: string | null;
+
+  /** Altura total do colarinho (mm), na caixa com colarinho; null = até o teto. */
+  collarHeightMm?: number | null;
+
+  /** Altura do pescoço à mostra (mm), na caixa com pescoço; null = sugerida. */
+  neckHeightMm?: number | null;
 }
 
 /**
  * Quais faces cada modelo tem abertas.
  *
- * A geometria segue o domínio: um saco é fechado, uma luva é um tubo aberto
- * nas duas pontas, e uma bandeja é justamente a caixa SEM TAMPA — aberta em
- * cima.
+ * A geometria segue o domínio: um saco é fechado e uma bandeja é justamente a
+ * caixa SEM TAMPA — aberta em cima.
  */
 const APERTURAS: Record<BoxModel, { topo: boolean; fundo: boolean }> = {
   // O RSC é desenhado por componente próprio (CaixaEnvioMesh, com as oito
   // abas); a entrada existe para o mapa continuar exaustivo.
   rsc: { topo: true, fundo: false },
   tray: { topo: true, fundo: false },
-  sleeve: { topo: true, fundo: true },
   pouch: { topo: false, fundo: false },
   // O tubo é desenhado por revolução (ver TuboMesh), não por painéis; a
   // entrada existe só para o mapa continuar exaustivo sobre BoxModel.
   tube: { topo: true, fundo: false },
-  // A gaveta é desenhada por componente próprio (GavetaMesh); a entrada
-  // existe para o mapa continuar exaustivo sobre BoxModel.
+  // Caixa luva e caixa gaveta são desenhadas por componente próprio
+  // (GavetaMesh); as entradas existem para o mapa continuar exaustivo.
+  sleeve: { topo: true, fundo: false },
   drawer: { topo: true, fundo: false },
-  // Idem para a mailer (MailerMesh): ela é uma peça só, dobrada, e não um
-  // arranjo de painéis independentes.
-  mailer: { topo: true, fundo: false },
   /*
    * Tampa solta rígida: a mesma silhueta da bandeja — base aberta em cima com
    * a tampa por fora —, então o desenho reaproveita o caminho de painéis dela.
@@ -152,6 +164,12 @@ const APERTURAS: Record<BoxModel, { topo: boolean; fundo: boolean }> = {
    * preço, não na figura — e está coberta por wrap_cost.
    */
   rigid_telescopic: { topo: true, fundo: false },
+  // Desenhadas por componente próprio (ColarinhoMesh): são três peças.
+  rigid_collar: { topo: true, fundo: false },
+  rigid_neck: { topo: true, fundo: false },
+  // As redondas também: copos de revolução (ColarinhoRedondoMesh).
+  rigid_round_collar: { topo: true, fundo: false },
+  rigid_round_neck: { topo: true, fundo: false },
   // A família livro é desenhada por componente próprio (LivroMesh): a capa é
   // articulada, e não um arranjo de painéis parados. As entradas existem para
   // o mapa continuar exaustivo sobre BoxModel.
@@ -189,8 +207,8 @@ export function hasAperture(model: BoxModel): boolean {
   // percorre as oito abas fechando.
   return (
     hasSeparateLid(model) ||
+    model === "sleeve" ||
     model === "drawer" ||
-    model === "mailer" ||
     model === "rsc" ||
     isBook(model)
   );
@@ -291,10 +309,11 @@ function toSceneScale(
 export function assemblyHeightMm(props: BoxMeshProps): number {
   const modelo = props.boxModel ?? "rsc";
 
-  // A mailer não tem tampa separada, mas a tampa aberta sobe — e sem este ramo
-  // a câmera miraria só a base, com a peça saindo pela borda do quadro.
-  if (modelo === "mailer") {
-    return mailerAlturaMontada(props.heightMm, props.depthMm);
+  // Colarinho e pescoço: a tampa sobe até passar do topo do colarinho.
+  if (isCollar(modelo)) {
+    const g = geometriaDoColarinho(props);
+
+    return g.t + g.layout.collarH + props.heightMm * LID_GAP_RATIO + g.lid.heightMm;
   }
 
   const tampa = resolveLidDimensions(
@@ -403,7 +422,7 @@ function envelopeAbertoMm(props: BoxMeshProps): { w: number; h: number; d: numbe
     );
   }
 
-  if (modelo === "drawer") {
+  if (modelo === "sleeve" || modelo === "drawer") {
     return {
       w: props.widthMm,
       h: props.heightMm,
@@ -575,9 +594,9 @@ function graoDePapel(shader: { vertexShader: string; fragmentShader: string }) {
 /**
  * Os números do papel, num lugar só.
  *
- * Três materiais são criados neste arquivo (o dos painéis, o do tubo e o da
- * mailer, que vem do Blender). Com os valores escritos em cada um, bastava
- * ajustar um para a mailer ficar com um brilho que as outras caixas não têm.
+ * Dois materiais são criados neste arquivo (o dos painéis e o do tubo). Com
+ * os valores escritos em cada um, bastava ajustar um para o tubo ficar com um
+ * brilho que as outras caixas não têm.
  *
  * Fosco, mas não morto: 0,82 de rugosidade ainda deixa o ambiente desenhar um
  * degradê na face, que é o que dá a ela aparência de chapa.
@@ -925,7 +944,11 @@ function LivroMesh({
 }
 
 /**
- * Caixa gaveta: luva externa + gaveta deslizando para fora.
+ * Caixa luva e caixa gaveta: luva externa + gaveta deslizando para fora.
+ *
+ * Os dois modelos só diferem no FUNDO da luva. Na caixa luva ela é um tubo,
+ * aberta nas duas pontas; na caixa gaveta um painel fecha a ponta de trás, e a
+ * gaveta só sai pela frente.
  *
  * Componente próprio, como o TuboMesh, porque são DUAS peças com posições
  * relativas — não cabe no arranjo de painéis de uma caixa única.
@@ -942,6 +965,7 @@ function GavetaMesh({
   abertura,
   material,
   showEdges,
+  fundoFechado,
 }: {
   widthMm: number;
   heightMm: number;
@@ -950,6 +974,8 @@ function GavetaMesh({
   abertura: number;
   material: ReactNode;
   showEdges: boolean;
+  /** Fecha a ponta de trás da luva: é o que faz da caixa luva uma gaveta. */
+  fundoFechado: boolean;
 }) {
   // Usa o deslize MÁXIMO, não o atual: normalizar pela posição corrente faria
   // a peça inchar conforme o usuário fecha a gaveta.
@@ -1009,11 +1035,19 @@ function GavetaMesh({
   return (
     // Eleva o conjunto para que a base da luva encoste no chão.
     <group position={[0, t, 0]}>
-      {/* ── Luva: cinta fechada, aberta nas duas pontas ─────────────────── */}
+      {/* ── Luva: cinta fechada em volta da gaveta ─────────────────────── */}
       {painel(secaoW + 2 * t, t, d, 0, -t / 2, 0, "luva-fundo")}
       {painel(secaoW + 2 * t, t, d, 0, secaoH + t / 2, 0, "luva-topo")}
       {painel(t, secaoH, d, -(secaoW + t) / 2, secaoH / 2, 0, "luva-esq")}
       {painel(t, secaoH, d, (secaoW + t) / 2, secaoH / 2, 0, "luva-dir")}
+
+      {/*
+       * Fundo da luva — só na caixa gaveta. Fecha a ponta OPOSTA à saída da
+       * gaveta (que desliza para +z), cobrindo a boca inteira, paredes da luva
+       * incluídas, e assenta por fora dela.
+       */}
+      {fundoFechado &&
+        painel(secaoW + 2 * t, secaoH + 2 * t, t, 0, secaoH / 2, -(d + t) / 2, "luva-tras")}
 
       {/*
        * ── Gaveta: bandeja que desliza ───────────────────────────────────
@@ -1029,6 +1063,294 @@ function GavetaMesh({
         {painel(gavetaW - 2 * t, gavetaH, t, 0, gavetaH / 2, (d - t) / 2, "gav-frente")}
         {painel(gavetaW - 2 * t, gavetaH, t, 0, gavetaH / 2, -(d - t) / 2, "gav-tras")}
       </group>
+    </group>
+  );
+}
+
+/**
+ * Geometria da família do colarinho para o desenho, em mm.
+ *
+ * Sai de `collarLayout()`, a mesma do preço. A diferença é que o desenho não
+ * pode recusar: enquanto o usuário digita, as alturas passam por combinações
+ * que o motor rejeita (e a tela já mostra o erro). Aqui elas voltam às
+ * sugeridas, para a caixa continuar na tela em vez de sumir no meio da
+ * digitação.
+ */
+function geometriaDoColarinho(props: BoxMeshProps): {
+  layout: CollarLayout;
+  lid: LidDimensions;
+  t: number;
+} {
+  const modelo = props.boxModel ?? "rigid_collar";
+  const t = props.thicknessMm ?? 0;
+  const sugerida = defaultLidDimensions(modelo, props.widthMm, props.heightMm, props.depthMm, t)!;
+
+  const pedida = resolveLidDimensions(modelo, props.widthMm, props.heightMm, props.depthMm, t, {
+    lid_width_mm: props.lidWidthMm,
+    lid_depth_mm: props.lidDepthMm,
+    lid_height_mm: props.lidHeightMm,
+  })!;
+
+  const alturas = {
+    collar_height_mm: isCollar(modelo) && !isNeck(modelo) ? props.collarHeightMm : null,
+    neck_height_mm: isNeck(modelo) ? props.neckHeightMm : null,
+  };
+
+  const tenta = (lid: LidDimensions, a: AlturasDoColarinho) =>
+    collarLayout(modelo, props.widthMm, props.heightMm, props.depthMm, t, lid, a);
+
+  try {
+    return { layout: tenta(pedida, alturas), lid: pedida, t };
+  } catch {
+    return { layout: tenta(sugerida, {}), lid: sugerida, t };
+  }
+}
+
+/**
+ * Família do colarinho: base, colarinho e tampa.
+ *
+ * Componente próprio, como a gaveta, porque são TRÊS peças com posições
+ * relativas. Base e tampa têm a mesma seção; o colarinho é uma bandeja (fundo
+ * e quatro paredes) assentada no fundo da base e sobrando acima dela.
+ *
+ * Fechada, a tampa desce até a base na caixa com colarinho, e pousa no topo do
+ * colarinho na caixa com pescoço — deixando o pescoço à mostra entre as duas.
+ * Abrir é a tampa subindo até passar do colarinho.
+ */
+function ColarinhoMesh({
+  geometria,
+  heightMm,
+  abertura,
+  material,
+  materialDoColarinho,
+  showEdges,
+}: {
+  geometria: ReturnType<typeof geometriaDoColarinho>;
+  heightMm: number;
+  abertura: number;
+  material: ReactNode;
+  materialDoColarinho: ReactNode;
+  showEdges: boolean;
+}) {
+  const { layout: l, lid } = geometria;
+
+  // Envelope ABERTO, como os outros modelos: a peça não muda de escala
+  // enquanto o usuário arrasta o controle de abertura.
+  const vaoMm = heightMm * LID_GAP_RATIO;
+  const alturaAbertaMm = geometria.t + l.collarH + vaoMm + lid.heightMm;
+
+  const fator =
+    SCENE_MAX_UNITS /
+    Math.max(lid.widthMm + 2 * geometria.t, lid.depthMm + 2 * geometria.t, alturaAbertaMm, 1);
+
+  // Espessura visível: real quando dá para ver, mínima quando não, e nunca
+  // tão grossa que as paredes se atravessem.
+  const t = Math.min(
+    Math.max(geometria.t * fator, MIN_WALL_UNITS),
+    (l.collarW * fator) / 6,
+    (l.collarD * fator) / 6,
+  );
+
+  // Seções, de dentro para fora: vão, colarinho, folga, base/tampa.
+  const vaoW = Math.max(l.collarW * fator - 2 * t, t);
+  const vaoD = Math.max(l.collarD * fator - 2 * t, t);
+  const colarW = vaoW + 2 * t;
+  const colarD = vaoD + 2 * t;
+  const folga = t * 0.6;
+  const caixaW = colarW + 2 * folga + 2 * t;
+  const caixaD = colarD + 2 * folga + 2 * t;
+
+  const hb = l.baseH * fator;
+  const hl = lid.heightMm * fator;
+  const pescoco = l.neckH * fator;
+
+  // Borda de baixo da tampa fechada: na base, ou acima do pescoço.
+  const tampaFechada = hb + pescoco;
+
+  /*
+   * O colarinho assenta no fundo da base (y = t). No pescoço ele vai sempre
+   * até o teto da tampa — é nele que ela pousa. No colarinho, até onde o
+   * usuário pediu, sem nunca atravessar o teto nem ficar abaixo da borda da
+   * base (a espessura desenhada não é a real, e as contas em mm não bastam).
+   */
+  const teto = tampaFechada + hl - t;
+  const colarinhoTopo =
+    l.neckH > 0
+      ? teto
+      : Math.min(Math.max(t + l.collarH * fator, hb + t), teto);
+  const hc = colarinhoTopo - t;
+
+  // A tampa sobe até passar do colarinho, mais o vão da vista explodida.
+  const subidaMaxima = colarinhoTopo - tampaFechada + vaoMm * fator;
+
+  const tampaRef = useRef<THREE.Group>(null);
+  const suave = useAberturaSuave(abertura);
+
+  useFrame(() => {
+    if (tampaRef.current) {
+      tampaRef.current.position.y = tampaFechada + subidaMaxima * suave.current;
+    }
+  });
+
+  const painel = (
+    sx: number,
+    sy: number,
+    sz: number,
+    px: number,
+    py: number,
+    pz: number,
+    key: string,
+    mat: ReactNode = material,
+  ) => (
+    <mesh key={key} scale={[sx, sy, sz]} position={[px, py, pz]} castShadow receiveShadow>
+      <boxGeometry args={[1, 1, 1]} />
+      {mat}
+      {showEdges && <Vincos />}
+    </mesh>
+  );
+
+  const c = materialDoColarinho;
+
+  return (
+    <group>
+      {/* ── Base: fundo e quatro paredes ───────────────────────────────── */}
+      {painel(caixaW, t, caixaD, 0, t / 2, 0, "base-fundo")}
+      {painel(t, hb, caixaD, -(caixaW - t) / 2, hb / 2, 0, "base-esq")}
+      {painel(t, hb, caixaD, (caixaW - t) / 2, hb / 2, 0, "base-dir")}
+      {painel(caixaW - 2 * t, hb, t, 0, hb / 2, (caixaD - t) / 2, "base-frente")}
+      {painel(caixaW - 2 * t, hb, t, 0, hb / 2, -(caixaD - t) / 2, "base-tras")}
+
+      {/* ── Colarinho: bandeja com fundo, no fundo da base ─────────────── */}
+      {painel(colarW, t, colarD, 0, t + t / 2, 0, "colar-fundo", c)}
+      {painel(t, hc, colarD, -(colarW - t) / 2, t + hc / 2, 0, "colar-esq", c)}
+      {painel(t, hc, colarD, (colarW - t) / 2, t + hc / 2, 0, "colar-dir", c)}
+      {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, (colarD - t) / 2, "colar-frente", c)}
+      {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, -(colarD - t) / 2, "colar-tras", c)}
+
+      {/*
+       * ── Tampa: teto e quatro saias, mesma seção da base ─────────────
+       *
+       * Num grupo próprio, ancorado na BORDA DE BAIXO da tampa: o
+       * deslocamento animado é uma transformação só.
+       */}
+      <group ref={tampaRef} position={[0, tampaFechada + subidaMaxima * abertura, 0]}>
+        {painel(caixaW, t, caixaD, 0, hl - t / 2, 0, "tampa-topo")}
+        {painel(t, hl - t, caixaD, -(caixaW - t) / 2, (hl - t) / 2, 0, "tampa-esq")}
+        {painel(t, hl - t, caixaD, (caixaW - t) / 2, (hl - t) / 2, 0, "tampa-dir")}
+        {painel(caixaW - 2 * t, hl - t, t, 0, (hl - t) / 2, (caixaD - t) / 2, "tampa-frente")}
+        {painel(caixaW - 2 * t, hl - t, t, 0, (hl - t) / 2, -(caixaD - t) / 2, "tampa-tras")}
+      </group>
+    </group>
+  );
+}
+
+/**
+ * A família do colarinho em cilindro: base, colarinho e tampa como COPOS.
+ *
+ * As mesmas alturas e posições do ColarinhoMesh, desenhadas por revolução como
+ * o tubo (ver perfilCopo e perfilTampa): o colarinho é um copo dentro do copo
+ * da base, e a tampa um copo invertido com o mesmo raio da base.
+ */
+function ColarinhoRedondoMesh({
+  geometria,
+  heightMm,
+  abertura,
+  colorHex,
+  textureUrl,
+  collarColorHex,
+  showEdges,
+}: {
+  geometria: ReturnType<typeof geometriaDoColarinho>;
+  heightMm: number;
+  abertura: number;
+  colorHex: string;
+  textureUrl?: string | null;
+  collarColorHex?: string | null;
+  showEdges: boolean;
+}) {
+  const { layout: l, lid } = geometria;
+
+  // DoubleSide pelo mesmo motivo do tubo: a revolução gera os triângulos ao
+  // contrário das normais, e o interior do copo é superfície visível.
+  const material = (
+    <Suspense fallback={<FlatMaterial colorHex={colorHex} side={THREE.DoubleSide} />}>
+      {textureUrl ? (
+        <TexturedMaterial url={textureUrl} colorHex={colorHex} side={THREE.DoubleSide} />
+      ) : (
+        <FlatMaterial colorHex={colorHex} side={THREE.DoubleSide} />
+      )}
+    </Suspense>
+  );
+  const materialDoColarinho = collarColorHex ? (
+    <FlatMaterial colorHex={collarColorHex} side={THREE.DoubleSide} />
+  ) : (
+    material
+  );
+
+  const vaoMm = heightMm * LID_GAP_RATIO;
+  const alturaAbertaMm = geometria.t + l.collarH + vaoMm + lid.heightMm;
+
+  const fator =
+    SCENE_MAX_UNITS / Math.max(lid.widthMm + 2 * geometria.t, alturaAbertaMm, 1);
+
+  // Espessura visível com o piso das outras peças, e no máximo um sexto do
+  // raio, para o copo estreito não virar um bastão maciço.
+  const t = Math.min(
+    Math.max(geometria.t * fator, MIN_WALL_UNITS),
+    (l.collarW * fator) / 12,
+  );
+
+  // Raios, de dentro para fora: vão, colarinho, folga, base/tampa.
+  const rVao = Math.max((l.collarW * fator) / 2 - t, t);
+  const rColar = rVao + t;
+  const rCaixa = rColar + t * 0.6;
+
+  const hb = l.baseH * fator;
+  const hl = lid.heightMm * fator;
+  const pescoco = l.neckH * fator;
+  const tampaFechada = hb + pescoco;
+
+  // As mesmas regras do ColarinhoMesh para o topo do colarinho.
+  const teto = tampaFechada + hl - t;
+  const colarinhoTopo =
+    l.neckH > 0 ? teto : Math.min(Math.max(t + l.collarH * fator, hb + t), teto);
+  const hc = colarinhoTopo - t;
+
+  const subidaMaxima = colarinhoTopo - tampaFechada + vaoMm * fator;
+
+  const tampaRef = useRef<THREE.Mesh>(null);
+  const suave = useAberturaSuave(abertura);
+
+  useFrame(() => {
+    if (tampaRef.current) {
+      tampaRef.current.position.y = tampaFechada + subidaMaxima * suave.current;
+    }
+  });
+
+  return (
+    <group>
+      <mesh castShadow receiveShadow>
+        <latheGeometry args={[perfilCopo(rCaixa, rCaixa + t, hb, t), TUBO_SEGMENTOS]} />
+        {material}
+        {showEdges && <Vincos threshold={30} />}
+      </mesh>
+
+      <mesh position={[0, t, 0]} castShadow receiveShadow>
+        <latheGeometry args={[perfilCopo(rVao, rColar, hc, t), TUBO_SEGMENTOS]} />
+        {materialDoColarinho}
+        {showEdges && <Vincos threshold={30} />}
+      </mesh>
+
+      <mesh
+        ref={tampaRef}
+        position={[0, tampaFechada + subidaMaxima * abertura, 0]}
+        castShadow
+        receiveShadow
+      >
+        <latheGeometry args={[perfilTampa(rCaixa, rCaixa + t, hl, t), TUBO_SEGMENTOS]} />
+        {material}
+        {showEdges && <Vincos threshold={30} />}
+      </mesh>
     </group>
   );
 }
@@ -1077,7 +1399,7 @@ function trecho(valor: number, [inicio, fim]: readonly [number, number]): number
  * Caixa de envio — a americana (RSC, FEFCO 0201).
  *
  * ══════════════════════════════════════════════════════════════════════════
- * Por que DESENHADA e não carregada do Blender, ao contrário da mailer
+ * Por que DESENHADA e não carregada do Blender
  * ══════════════════════════════════════════════════════════════════════════
  *
  * O modelo assado chegou a entrar aqui e teve de sair: a caixa se deformava
@@ -1087,9 +1409,9 @@ function trecho(valor: number, [inicio, fim]: readonly [number, number]): number
  * a tela o estica até a que o usuário digitou — numa caixa 300 × 80 × 250 isso
  * é [0,15 · 0,044 · 0,125]. Enquanto cada painel está alinhado aos eixos,
  * esticar funciona. Painel GIRADO, não: escalar mais um eixo que o outro o
- * cisalha, e o retângulo vira um paralelogramo. A mailer convive com isso
- * porque só a tampa gira; aqui giram as oito abas ao mesmo tempo, e na pose
- * aberta as quatro de cima ficam permanentemente tortas.
+ * cisalha, e o retângulo vira um paralelogramo. Aqui giram as oito abas ao
+ * mesmo tempo, e na pose aberta as quatro de cima ficariam permanentemente
+ * tortas.
  *
  * Um RSC, porém, são doze retângulos. Desenhá-lo custa esta função e resolve o
  * problema pela raiz: cada painel nasce com a medida certa, a espessura é a
@@ -1246,675 +1568,6 @@ function CaixaEnvioMesh({
     </group>
   );
 }
-
-/**
- * Inclinação da tampa aberta em relação à horizontal, em radianos (~68°).
- *
- * A mailer é desenhada ABERTA pela mesma razão que a gaveta é desenhada
- * puxada: fechada, ela é um paralelepípedo indistinguível de um RSC, e o
- * usuário não teria como confirmar na tela que escolheu o modelo certo.
- *
- * O valor não escolhe a pose — quem escolhe é MAILER_T_ABERTA, o instante da
- * animação do Blender. Este ângulo só DESCREVE aquela pose, para a câmera
- * saber onde mirar. Mudou o instante, remeça o ângulo.
- */
-export const MAILER_ANGULO = 1.19;
-
-/**
- * Altura do conjunto da mailer com a tampa ABERTA, em mm.
- *
- * O braço que sobe não é só a profundidade: a língua continua no plano da
- * tampa e vale a altura da parede, então em caixa alta ela dobra o alcance.
- *
- * É uma estimativa, e serve só para a câmera mirar no meio da peça — o
- * tamanho com que ela é desenhada vem de uma MEDIÇÃO do modelo montado, não
- * daqui (ver MailerModelo). Antes de o modelo entrar, esta conta também
- * escalava a peça, e era ela que deixava a caixa alta sair pelo topo do
- * quadro.
- */
-function mailerAlturaMontada(heightMm: number, depthMm: number): number {
-  return heightMm + (depthMm + heightMm) * Math.sin(MAILER_ANGULO);
-}
-
-/**
- * O modelo da mailer não é desenhado aqui: ele é CARREGADO.
- *
- * `mailer/box-mailer.blend` é a peça que o cliente modelou, e
- * `mailer/export_gltf.py` a converte em glTF (rode o Blender headless; o
- * comando está no cabeçalho do script). Vem tudo junto no arquivo: a
- * hierarquia de vincos, a espessura já aplicada pelo SOLIDIFY e a animação de
- * dobra quadro a quadro.
- *
- * Por que carregar em vez de desenhar: a versão procedural reconstruía a peça
- * a partir das razões da faca e, por mais fiel que a conta ficasse, o
- * resultado na tela não era a caixa dele. Aqui é.
- *
- * O que isso custa, e vale saber antes de mexer:
- *
- *  - o modelo tem UMA medida (a do script), então redimensionar é escalar por
- *    eixo. A silhueta acompanha o que o usuário digita, mas a espessura da
- *    chapa estica junto: numa caixa muito mais estreita que o modelo, a
- *    parede afina na mesma proporção;
- *  - o preço continua vindo de `mailerLayout()`, que parametriza o MESMO
- *    script. Fonte única ainda, só que em dois estágios: o motor recalcula os
- *    painéis para qualquer medida, o desenho mostra a peça assada.
- */
-/**
- * Uma peça modelada no Blender e trazida pronta.
- *
- * O descritor existe porque já são DUAS — a mailer e a caixa de envio —, e a
- * diferença entre elas cabe em quatro campos. Sem ele, o segundo modelo teria
- * copiado duzentas linhas de carregamento, clonagem, textura, vincos e
- * medição, e a correção de qualquer uma delas passaria a valer só para metade
- * dos modelos.
- */
-const MAILER_MODELO = "/models/mailer.glb";
-
-/**
- * A caixa que o arquivo representa, em mm (medidas INTERNAS, como as digitadas).
- *
- * É o `interno_mm` que `mailer/mailer.py` reporta, e daqui sai a planta do
- * modelo — o denominador de todas as razões abaixo.
- */
-const MAILER_INTERNO = { largura: 285, altura: 80, profundidade: 247 };
-
-/** Espessura com que o arquivo foi gerado, em mm. */
-const MAILER_ESPESSURA = 3;
-
-/**
- * Os dois instantes da timeline do Blender que o slider interpola, em segundos
- * (a cena roda a 24 fps).
- *
- * Não é a animação inteira: os quadros 1–200 montam a chapa (paredes, rolo,
- * linguetas) e isso a caixa já vem pronta na tela. O trecho útil é o fecho —
- * tampa desce, barbatanas dobram, língua entra.
- */
-const MAILER_T_ABERTA = 220 / 24;
-const MAILER_T_FECHADA = 312 / 24;
-
-/** Opacidade dos vincos realçados. */
-const MAILER_VINCO_OPACIDADE = 0.55;
-
-/**
- * ══════════════════════════════════════════════════════════════════════════
- * O modelo é CARREGADO, e redimensionado PAINEL A PAINEL
- * ══════════════════════════════════════════════════════════════════════════
- *
- * `mailer/box-mailer.blend` é a peça que o cliente modelou; `export_gltf.py` a
- * converte. Vem tudo junto: a hierarquia de vincos, a espessura já aplicada e
- * a animação de dobra quadro a quadro. Desenhá-la à mão foi tentado duas vezes
- * e, por mais fiel que a conta ficasse, o resultado não era a caixa dele.
- *
- * ── O defeito que este mapa existe para consertar ─────────────────────────
- *
- * A primeira versão escalava o GRUPO INTEIRO por eixo — largura/285,
- * altura/80, profundidade/247 — e isso CISALHA.
- *
- * A conta é curta. Uma escala não uniforme aplicada por FORA de uma rotação
- * mede cada painel por um fator diferente conforme o ângulo dele. A tampa gira
- * no plano vertical, então o comprimento dela vale × (profundidade ÷ 247)
- * deitada e × (altura ÷ 80) de pé — e passa continuamente de um para o outro
- * enquanto abre. Ou seja: ESTICA no meio do movimento. Papelão dobra, não
- * estica. Numa caixa 300 × 80 × 100 a tampa crescia 147%.
- *
- * ── A correção ───────────────────────────────────────────────────────────
- *
- * O `.glb` não é uma malha só: são 23 painéis, cada um filho do próprio vinco.
- * Isso permite escalar cada painel DENTRO do espaço dele, onde ele está sempre
- * alinhado aos eixos. Escala aplicada antes da rotação não cisalha nunca — é a
- * ordem das transformações do nó (T · R · S, com o S mais interno).
- *
- * Então: o grupo recebe escala UNIFORME (que nunca deforma), e cada painel e
- * cada vinco recebem a sua própria razão, tirada de `mailerLayout()` — o mesmo
- * que o motor de preço usa. A malha continua sendo exatamente a do arquivo.
- *
- * ── Por que razões, e não medidas ────────────────────────────────────────
- *
- * O mapa abaixo diz apenas QUAL medida governa cada eixo de cada nó, nunca
- * quanto ela vale. O valor sai de `atual → alvo`, sendo `atual` o que está no
- * arquivo. Assim o `.blend` pode ter sido salvo numa versão ligeiramente
- * diferente do script (e foi: a parede frontal mede 274mm onde o script diz
- * 276) sem que nada aqui precise ser corrigido.
- */
-type MedidaDoModelo =
-  | "largura"
-  | "profundidade"
-  | "parede"
-  | "espessura"
-  | "tampa"
-  | "abaTampa"
-  | "lingua"
-  | "abaParede"
-  | "trava";
-
-/**
- * Que medida governa cada eixo local de cada nó do arquivo.
- *
- * Convenção do glTF exportado: em toda malha, X é a LARGURA do painel, Y a
- * espessura e Z o COMPRIMENTO. Nos vincos (`V_*`), a componente não nula da
- * translação é a distância até o vinco seguinte, no espaço do pai.
- *
- * Os nomes vêm de `mailer.py`. Mudou nome ou dividiu peça lá? Este mapa
- * desatualiza — e por isso existe a conferência em `parametrizar()`, que
- * reclama alto em vez de desenhar errado.
- */
-interface RegraDoNo {
-  /** Medida que governa a largura do painel (X local). */
-  x?: MedidaDoModelo;
-  /** Medida que governa o comprimento do painel (Z local). */
-  z?: MedidaDoModelo;
-  /**
-   * Escala UNIFORME num vinco, para a subárvore inteira.
-   *
-   * A exceção à regra de "escala só nas malhas", e existe por causa da
-   * barbatana. Ela e o vinco dela têm mãos diferentes — a mesma geometria com
-   * rotações opostas —, e escalar a malha por eixo deixava de ser espelho: a
-   * asa esquerda se soltava e flutuava acima da direita.
-   *
-   * No vinco, e igual nos três eixos, é uma semelhança em torno do próprio
-   * ponto de dobra. Semelhança preserva qualquer simetria que o arranjo já
-   * tivesse, seja qual for a rotação da malha abaixo. E como a subárvore é uma
-   * peça só, não há escala de filho com que se multiplicar.
-   */
-  uniforme?: MedidaDoModelo;
-}
-
-const MAILER_EIXOS: Record<string, RegraDoNo> = {
-  // ── Fundo e paredes ────────────────────────────────────────────────────
-  Base: { x: "largura", z: "profundidade" },
-  V_ParedeFrente: { z: "profundidade" },
-  V_ParedeTras: { z: "profundidade" },
-  ParedeFrente: { x: "largura", z: "parede" },
-  ParedeTras: { x: "largura", z: "parede" },
-
-  // Abas laterais das paredes: entram no bolso do rolo. O X local delas corre
-  // na ALTURA da parede — elas são vincadas de lado.
-  V_AbaFrenteD: { x: "largura" },
-  V_AbaFrenteE: { x: "largura" },
-  V_AbaTrasD: { x: "largura" },
-  V_AbaTrasE: { x: "largura" },
-  AbaFrenteD: { x: "parede", z: "abaParede" },
-  AbaFrenteE: { x: "parede", z: "abaParede" },
-  AbaTrasD: { x: "parede", z: "abaParede" },
-  AbaTrasE: { x: "parede", z: "abaParede" },
-
-  // ── Tampa e o que pende dela ───────────────────────────────────────────
-  V_Tampa: { z: "parede" },
-  Tampa: { x: "largura", z: "tampa" },
-  V_AbaTampaD: { x: "largura" },
-  V_AbaTampaE: { x: "largura" },
-  // O X da aba corre ao longo da TAMPA (ela desce de lado), o Z é a descida.
-  AbaTampaD: { x: "tampa", z: "abaTampa" },
-  AbaTampaE: { x: "tampa", z: "abaTampa" },
-  V_FlapTampa: { z: "tampa" },
-  FlapTampa: { x: "largura", z: "lingua" },
-  V_BarbatanaD: { x: "largura", z: "lingua", uniforme: "lingua" },
-  V_BarbatanaE: { x: "largura", z: "lingua", uniforme: "lingua" },
-
-  // ── Rolo: as três camadas e as travas ──────────────────────────────────
-  //
-  // Aqui o painel está virado 90°: o X local dele corre na PROFUNDIDADE da
-  // caixa, não na largura. É a diferença que um mapa genérico não teria como
-  // adivinhar, e a razão de este arquivo existir.
-  V_RollExtD: { x: "largura" },
-  V_RollExtE: { x: "largura" },
-  RollExtD: { x: "profundidade", z: "parede" },
-  RollExtE: { x: "profundidade", z: "parede" },
-  V_RollPonteD: { z: "parede" },
-  V_RollPonteE: { z: "parede" },
-  RollPonteD: { x: "profundidade", z: "espessura" },
-  RollPonteE: { x: "profundidade", z: "espessura" },
-  V_RollIntD: { z: "espessura" },
-  V_RollIntE: { z: "espessura" },
-  RollIntD: { x: "profundidade", z: "parede" },
-  RollIntE: { x: "profundidade", z: "parede" },
-  V_TravaD0: { z: "parede" },
-  V_TravaD1: { z: "parede" },
-  V_TravaE0: { z: "parede" },
-  V_TravaE1: { z: "parede" },
-  TravaD0: { x: "profundidade", z: "trava" },
-  TravaD1: { x: "profundidade", z: "trava" },
-  TravaE0: { x: "profundidade", z: "trava" },
-  TravaE1: { x: "profundidade", z: "trava" },
-};
-
-/**
- * As razões entre a caixa pedida e a do arquivo, medida a medida.
- *
- * Todas saem de `mailerLayout()`, que é o gêmeo em TS de
- * `BlankCalculator::mailerLayout()` e tem paridade garantida por fixture. Não
- * existe segunda descrição da peça: o que estica a malha é o mesmo número que
- * a conta cobra.
- */
-function razoesDoModelo(
-  widthMm: number,
-  heightMm: number,
-  depthMm: number,
-  espessuraMm: number,
-): Record<MedidaDoModelo, number> {
-  const modelo = mailerLayout(
-    MAILER_INTERNO.largura,
-    MAILER_INTERNO.altura,
-    MAILER_INTERNO.profundidade,
-    MAILER_ESPESSURA,
-  );
-
-  const alvo = mailerLayout(widthMm, heightMm, depthMm, espessuraMm);
-
-  // Guarda contra divisão por zero e contra encolher a peça até sumir: uma
-  // caixa de 1mm de altura não pode virar um painel de espessura negativa.
-  const razao = (a: number, b: number) => (b > 1e-6 ? Math.max(a / b, 1e-3) : 1);
-
-  return {
-    largura: razao(alvo.widthMm, modelo.widthMm),
-    profundidade: razao(alvo.depthMm, modelo.depthMm),
-    parede: razao(alvo.wallMm, modelo.wallMm),
-    espessura: razao(alvo.tMm, modelo.tMm),
-    tampa: razao(alvo.lidMm, modelo.lidMm),
-    abaTampa: razao(alvo.lidFlapMm, modelo.lidFlapMm),
-    lingua: razao(alvo.frontFlapMm, modelo.frontFlapMm),
-    abaParede: razao(alvo.wallTabMm, modelo.wallTabMm),
-    trava: razao(alvo.lockMm, modelo.lockMm),
-  };
-}
-
-/**
- * Aplica as razões na árvore carregada — e RECLAMA se o arquivo mudou.
- *
- * A conferência não é zelo excessivo. O mapa acima grava, em TypeScript,
- * conhecimento sobre a estrutura de um arquivo binário que vive em outro
- * repositório mental: o do Blender. Renomear um vinco em `mailer.py` deixaria
- * o painel correspondente sem escala nenhuma, e a caixa sairia com uma peça no
- * tamanho errado — o tipo de defeito que passa despercebido por meses porque
- * "quase" certo parece certo.
- *
- * Devolve false quando não reconhece a peça; quem chama cai para a escala por
- * eixo de antes, que distorce mas ao menos respeita as medidas digitadas.
- */
-function parametrizar(
-  raiz: THREE.Object3D,
-  razoes: Record<MedidaDoModelo, number>,
-): void {
-  raiz.traverse((obj) => {
-    const regra = MAILER_EIXOS[obj.name];
-    if (!regra) return;
-
-    const rx = regra.x ? razoes[regra.x] : 1;
-    const rz = regra.z ? razoes[regra.z] : 1;
-    const ry = razoes.espessura;
-
-    /*
-     * Escala só nas MALHAS, nunca nos vincos.
-     *
-     * Escala é herdada: posta num vinco, ela desce para toda a subárvore e se
-     * MULTIPLICA com a de cada painel abaixo. A tampa pendura em três vincos
-     * (parede traseira → tampa → painel), e com a escala em todos eles as
-     * razões se acumulavam — 0,40 × 0,98 × 0,40 = 0,16. Uma tampa de 100mm
-     * saía com 39, e a caixa aparecia sem tampa nenhuma.
-     *
-     * Na malha é seguro: ali a escala é o `S` de `T · R · S`, o mais interno
-     * da composição. Age no espaço da própria peça, antes de qualquer rotação
-     * da cadeia — que é justamente o que impede o cisalhamento —, e não tem
-     * filho nenhum para contaminar.
-     */
-    if (obj instanceof THREE.Mesh) {
-      obj.scale.set(rx, ry, rz);
-    } else if (regra.uniforme) {
-      obj.scale.setScalar(razoes[regra.uniforme]);
-    }
-
-    /*
-     * A translação acompanha, senão os painéis crescem e deixam de se
-     * encontrar nos vincos.
-     *
-     * Parte sempre da posição ORIGINAL, guardada no clone. Multiplicar a
-     * posição corrente seria acumular: cada tecla digitada na largura
-     * empilharia mais uma razão sobre a anterior, e a caixa fugiria para o
-     * infinito em poucos caracteres.
-     */
-    const origem = obj.userData.posicaoOriginal as THREE.Vector3 | undefined;
-    if (origem) obj.position.set(origem.x * rx, origem.y * ry, origem.z * rz);
-  });
-}
-
-/**
- * O arquivo ainda é a peça que este mapa descreve?
- *
- * A conferência não é zelo excessivo. `MAILER_EIXOS` grava, em TypeScript,
- * conhecimento sobre a estrutura de um arquivo binário que vive em outro
- * repositório mental: o do Blender. Renomear um vinco em `mailer.py` deixaria
- * o painel correspondente sem escala nenhuma, e a caixa sairia com uma peça no
- * tamanho errado — o tipo de defeito que passa meses despercebido, porque
- * "quase certo" parece certo.
- */
-function reconhece(raiz: THREE.Object3D): boolean {
-  const encontrados = new Set<string>();
-  raiz.traverse((obj) => encontrados.add(obj.name));
-
-  const faltando = Object.keys(MAILER_EIXOS).filter((n) => !encontrados.has(n));
-
-  if (faltando.length === 0) return true;
-
-  console.error(
-    "[mailer] o modelo não bate com o mapa de medidas — sem estes nós não dá " +
-      "para redimensionar sem deformar: " +
-      faltando.join(", ") +
-      ". Regenere o .glb (mailer/export_gltf.py) ou atualize MAILER_EIXOS.",
-  );
-
-  return false;
-}
-
-function MailerMesh({
-  widthMm,
-  heightMm,
-  depthMm,
-  espessuraMm,
-  abertura,
-  colorHex,
-  textureUrl,
-  showEdges,
-}: {
-  widthMm: number;
-  heightMm: number;
-  depthMm: number;
-  espessuraMm: number;
-  abertura: number;
-  colorHex: string;
-  textureUrl?: string | null;
-  showEdges: boolean;
-}) {
-  const comuns = {
-    widthMm,
-    heightMm,
-    depthMm,
-    espessuraMm,
-    abertura,
-    colorHex,
-    showEdges,
-  };
-
-  /*
-   * A textura suspende no carregamento, e hook não pode ser condicional — daí
-   * o mesmo desdobramento em dois componentes que TexturedMaterial já faz para
-   * os outros modelos.
-   */
-  if (textureUrl) {
-    return (
-      <Suspense fallback={<MailerModelo {...comuns} />}>
-        <MailerTexturado url={textureUrl} {...comuns} />
-      </Suspense>
-    );
-  }
-
-  return <MailerModelo {...comuns} />;
-}
-
-function MailerTexturado({ url, ...resto }: { url: string } & MailerModeloProps) {
-  const textura = useTexture(url, (loaded) => {
-    for (const item of Array.isArray(loaded) ? loaded : [loaded]) {
-      item.wrapS = item.wrapT = THREE.RepeatWrapping;
-      item.repeat.set(2, 2);
-      item.colorSpace = THREE.SRGBColorSpace;
-    }
-  });
-
-  return <MailerModelo {...resto} textura={textura} />;
-}
-
-interface MailerModeloProps {
-  widthMm: number;
-  heightMm: number;
-  depthMm: number;
-  espessuraMm: number;
-  abertura: number;
-  colorHex: string;
-  showEdges: boolean;
-}
-
-function MailerModelo({
-  widthMm,
-  heightMm,
-  depthMm,
-  espessuraMm,
-  abertura,
-  colorHex,
-  showEdges,
-  textura,
-}: MailerModeloProps & { textura?: THREE.Texture }) {
-  const { scene, animations } = useGLTF(MAILER_MODELO);
-
-  /*
-   * Material próprio, aplicado por cima do que veio do Blender.
-   *
-   * O arquivo traz o kraft do modelo, mas quem manda na cor é a matéria-prima
-   * escolhida na calculadora — senão trocar para papel branco não mudaria nada
-   * na tela.
-   */
-  const material = useMemo(() => {
-    const papel = new THREE.MeshStandardMaterial({
-      color: colorHex,
-      map: textura ?? null,
-      ...PAPEL,
-    });
-
-    // Com textura o grão sai: a foto do material já traz a própria fibra, e
-    // dois grãos sobrepostos viram sujeira.
-    if (!textura) papel.onBeforeCompile = graoDePapel;
-
-    return papel;
-  }, [colorHex, textura]);
-
-  const razoes = useMemo(
-    () => razoesDoModelo(widthMm, heightMm, depthMm, espessuraMm),
-    [widthMm, heightMm, depthMm, espessuraMm],
-  );
-
-  /*
-   * Clone da cena carregada — UM só, para toda a vida do componente.
-   *
-   * O useGLTF guarda o resultado em cache por URL: mexer em escala ou pose no
-   * objeto original vazaria para qualquer outro uso do mesmo arquivo — e aqui
-   * mexemos em todos os 23 nós. O clone preserva os nomes, que é como a
-   * animação se liga de volta e como o mapa de medidas encontra cada peça.
-   *
-   * NÃO depende das medidas digitadas, e essa dependência a mais custou caro:
-   * com ela, cada tecla criava um clone novo, e as ações de animação — ligadas
-   * aos nós do clone ANTERIOR — deixavam de posicionar a peça. A caixa ficava
-   * congelada na chapa plana e o enquadramento a desenhava minúscula. O
-   * redimensionamento mora no efeito abaixo, mutando este mesmo clone.
-   */
-  const peca = useMemo(() => {
-    const copia = scene.clone(true);
-
-    copia.traverse((obj) => {
-      // A posição de fábrica de cada nó, para o redimensionamento sempre
-      // partir dela em vez de se acumular sobre si mesmo.
-      obj.userData.posicaoOriginal = obj.position.clone();
-
-      if (!(obj instanceof THREE.Mesh)) return;
-
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-
-      /*
-       * Os vincos realçados são filhos da própria malha, criados uma vez e
-       * apenas escondidos quando o usuário desliga o realce. Criá-los a cada
-       * toggle recompilaria a geometria de arestas de 23 painéis.
-       */
-      const arestas = new THREE.LineSegments(
-        new THREE.EdgesGeometry(obj.geometry, 20),
-        new THREE.LineBasicMaterial({
-          color: 0x000000,
-          transparent: true,
-          opacity: MAILER_VINCO_OPACIDADE,
-          // A cor de verdade entra no efeito abaixo, junto com o material:
-          // ela depende da matéria-prima escolhida, e este clone é um só.
-        }),
-      );
-      arestas.name = "vincos";
-      obj.add(arestas);
-    });
-
-    return copia;
-  }, [scene]);
-
-  const parametrizado = useMemo(() => reconhece(peca), [peca]);
-
-  /*
-   * O redimensionamento: muta o clone existente a cada mudança de medida.
-   *
-   * Efeito de LAYOUT porque a medição logo abaixo depende dele: como
-   * `useEffect`, a peça seria medida com as razões antigas e o enquadramento
-   * ficaria um passo atrás de cada dígito.
-   */
-  useLayoutEffect(() => {
-    if (parametrizado) parametrizar(peca, razoes);
-  }, [peca, parametrizado, razoes]);
-
-  // Materiais e visibilidade das arestas seguem os props sem reconstruir nada.
-  useMemo(() => {
-    peca.traverse((obj) => {
-      if (obj instanceof THREE.Mesh && obj.name !== "vincos") obj.material = material;
-
-      if (obj.name === "vincos" && obj instanceof THREE.LineSegments) {
-        obj.visible = showEdges;
-
-        // Mesmo traço dos outros modelos: a cor da peça, escurecida.
-        (obj.material as THREE.LineBasicMaterial).color.set(colorHex).multiplyScalar(0.42);
-      }
-    });
-  }, [peca, material, showEdges, colorHex]);
-
-  useEffect(
-    () => () => {
-      peca.traverse((obj) => {
-        if (obj instanceof THREE.LineSegments) {
-          obj.geometry.dispose();
-          (obj.material as THREE.Material).dispose();
-        }
-      });
-    },
-    [peca],
-  );
-
-  const grupo = useRef<THREE.Group>(null);
-  const { actions, mixer } = useAnimations(animations, grupo);
-  const suave = useAberturaSuave(abertura);
-
-  /*
-   * Cada vinco virou uma animação própria na exportação (são 22). Todas tocam
-   * ao mesmo tempo e nenhuma avança sozinha: quem dita o instante é o slider,
-   * pelo mixer.
-   *
-   * Efeito de LAYOUT, e antes da medição logo abaixo: o mixer só posiciona os
-   * vincos depois que as ações tocam. Como useEffect, a medição rodava antes
-   * disso e media a peça na pose de repouso — a chapa PLANA, quase o triplo do
-   * comprimento da caixa montada —, e a peça saía desenhada minúscula.
-   */
-  useLayoutEffect(() => {
-    for (const acao of Object.values(actions)) acao?.play();
-
-    return () => {
-      for (const acao of Object.values(actions)) acao?.stop();
-    };
-  }, [actions]);
-
-  useFrame(() => {
-    mixer.setTime(
-      MAILER_T_FECHADA + (MAILER_T_ABERTA - MAILER_T_FECHADA) * suave.current,
-    );
-  });
-
-  /*
-   * A escala do grupo é UNIFORME — e é aí que mora o conserto.
-   *
-   * Antes ela era por eixo, e cisalhava todo painel girado. Agora as medidas
-   * são resolvidas painel a painel em `parametrizar()`, e o que sobra para o
-   * grupo é só caber na cena: um fator igual nos três eixos, que nenhuma
-   * rotação consegue deformar.
-   *
-   * O caminho de trás continua aqui para o caso de o arquivo não bater com o
-   * mapa. Distorce, mas respeita as medidas digitadas — melhor que uma caixa
-   * de proporção inventada.
-   */
-  const escalaEixo: [number, number, number] = parametrizado
-    ? [1, 1, 1]
-    : [
-        widthMm / MAILER_INTERNO.largura,
-        heightMm / MAILER_INTERNO.altura,
-        depthMm / MAILER_INTERNO.profundidade,
-      ];
-
-  /*
-   * O enquadramento MEDE a peça em vez de estimá-la.
-   *
-   * A conta analítica valia para o desenho procedural, onde a tampa girava
-   * rígida. Uma medição na pose ABERTA resolve todos os casos de uma vez — e é
-   * na aberta, nunca na atual, senão a caixa mudaria de tamanho enquanto o
-   * usuário a fecha.
-   */
-  const [medida, setMedida] = useState<{ eixos: THREE.Vector3; piso: number } | null>(
-    null,
-  );
-
-  useLayoutEffect(() => {
-    if (!grupo.current) return;
-
-    mixer.setTime(MAILER_T_ABERTA);
-
-    /*
-     * Zera a transformação do grupo ANTES de medir, e é o que impede a conta de
-     * se realimentar.
-     *
-     * `setFromObject` percorre matrizes de MUNDO, então a medida sairia
-     * multiplicada pela escala que a própria medida anterior calculou. Enquanto
-     * o efeito rodava uma vez só, isso não aparecia; passou a aparecer quando
-     * ele começou a acompanhar as medidas digitadas — e cada tecla encolhia a
-     * caixa por um fator inteiro. React devolve a escala no render seguinte.
-     */
-    grupo.current.scale.set(1, 1, 1);
-    grupo.current.position.set(0, 0, 0);
-    grupo.current.updateWorldMatrix(true, true);
-
-    const caixa = new THREE.Box3().setFromObject(peca);
-
-
-    setMedida({
-      // Em unidades do MODELO: o resto da conta é analítico a cada mudança.
-      eixos: caixa.getSize(new THREE.Vector3()),
-      piso: caixa.min.y,
-    });
-    // `razoes` entra porque a peça MUDA DE TAMANHO com ela — sem isso o
-    // enquadramento ficaria preso na primeira medida digitada.
-  }, [peca, mixer, razoes]);
-
-  const ajuste = medida
-    ? SCENE_MAX_UNITS /
-      Math.max(
-        medida.eixos.x * escalaEixo[0],
-        medida.eixos.y * escalaEixo[1],
-        medida.eixos.z * escalaEixo[2],
-        1e-6,
-      )
-    : 1;
-
-  const escala: [number, number, number] = [
-    escalaEixo[0] * ajuste,
-    escalaEixo[1] * ajuste,
-    escalaEixo[2] * ajuste,
-  ];
-
-  return (
-    <group ref={grupo} scale={escala} position={[0, -(medida?.piso ?? 0) * escala[1], 0]}>
-      <primitive object={peca} />
-    </group>
-  );
-}
-
-// O arquivo tem ~165 KB e só é pedido quando alguém escolhe o modelo. Pré-
-// carregar evita o vazio de um segundo entre escolher "Mailer" e ver a caixa.
-useGLTF.preload(MAILER_MODELO);
 
 /**
  * Perfil de um copo aberto em cima, para revolução.
@@ -2129,6 +1782,9 @@ function Embalagem({
   lidWidthMm = null,
   lidDepthMm = null,
   lidHeightMm = null,
+  collarColorHex = null,
+  collarHeightMm = null,
+  neckHeightMm = null,
 }: BoxMeshProps) {
   // Blindagem contra valor fora da faixa: o slider entrega 0–1, mas o
   // componente é público e uma abertura negativa inverteria a dobradiça.
@@ -2319,7 +1975,58 @@ function Embalagem({
    * chamador (BoxViewer) não precise saber que existem duas famílias de
    * geometria — ele só pede "desenhe a embalagem".
    */
-  if (boxModel === "drawer") {
+  if (isCollar(boxModel) && isCylindrical(boxModel)) {
+    return (
+      <ColarinhoRedondoMesh
+        geometria={geometriaDoColarinho({
+          widthMm,
+          heightMm,
+          depthMm,
+          boxModel,
+          thicknessMm,
+          lidWidthMm,
+          lidDepthMm,
+          lidHeightMm,
+          collarHeightMm,
+          neckHeightMm,
+        })}
+        heightMm={heightMm}
+        abertura={abertura}
+        colorHex={colorHex}
+        textureUrl={textureUrl}
+        collarColorHex={collarColorHex}
+        showEdges={showEdges}
+      />
+    );
+  }
+
+  if (isCollar(boxModel)) {
+    return (
+      <ColarinhoMesh
+        geometria={geometriaDoColarinho({
+          widthMm,
+          heightMm,
+          depthMm,
+          boxModel,
+          thicknessMm,
+          lidWidthMm,
+          lidDepthMm,
+          lidHeightMm,
+          collarHeightMm,
+          neckHeightMm,
+        })}
+        heightMm={heightMm}
+        abertura={abertura}
+        material={material}
+        materialDoColarinho={
+          collarColorHex ? <FlatMaterial colorHex={collarColorHex} /> : material
+        }
+        showEdges={showEdges}
+      />
+    );
+  }
+
+  if (boxModel === "sleeve" || boxModel === "drawer") {
     return (
       <GavetaMesh
         widthMm={widthMm}
@@ -2329,6 +2036,7 @@ function Embalagem({
         abertura={abertura}
         material={material}
         showEdges={showEdges}
+        fundoFechado={boxModel === "drawer"}
       />
     );
   }
@@ -2362,21 +2070,6 @@ function Embalagem({
         espessuraMm={thicknessMm ?? 0}
         abertura={abertura}
         material={material}
-        showEdges={showEdges}
-      />
-    );
-  }
-
-  if (boxModel === "mailer") {
-    return (
-      <MailerMesh
-        widthMm={widthMm}
-        heightMm={heightMm}
-        depthMm={depthMm}
-        espessuraMm={thicknessMm ?? 0}
-        abertura={abertura}
-        colorHex={colorHex}
-        textureUrl={textureUrl}
         showEdges={showEdges}
       />
     );

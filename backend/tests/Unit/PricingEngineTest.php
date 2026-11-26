@@ -79,6 +79,10 @@ class PricingEngineTest extends TestCase
             lidWidthMm: $overrides['lidWidthMm'] ?? null,
             lidDepthMm: $overrides['lidDepthMm'] ?? null,
             lidHeightMm: $overrides['lidHeightMm'] ?? null,
+            wrapCostPerM2: $overrides['wrapCostPerM2'] ?? null,
+            collarWrapCostPerM2: $overrides['collarWrapCostPerM2'] ?? null,
+            collarHeightMm: $overrides['collarHeightMm'] ?? null,
+            neckHeightMm: $overrides['neckHeightMm'] ?? null,
         );
     }
 
@@ -300,16 +304,27 @@ class PricingEngineTest extends TestCase
                 continue;
             }
 
+            /*
+             * Papelão de 2mm, e não de espessura zero. Há modelos que só se
+             * separam PELA espessura: a caixa ímã e a caixa livro com aba têm a
+             * mesma capa com uma aba na frente, e a do ímã desce uma espessura
+             * a mais, até rente ao fundo. Com papelão sem espessura as duas
+             * dariam a mesma área — e o teste acusaria uma fórmula repetida que
+             * não existe.
+             */
             $areas[$model->value] = $this->engine
-                ->calculate($this->input(['boxModel' => $model]))
+                ->calculate($this->input([
+                    'boxModel' => $model,
+                    'material' => $this->material(['thickness_mm' => 2.0]),
+                ]))
                 ->areaM2PerUnit;
         }
 
         // Nenhum modelo pode compartilhar a área de outro: seriam a mesma fórmula.
         $this->assertCount(count($areas), array_unique($areas));
 
-        // A luva (sem topo nem fundo) consome menos que o RSC equivalente.
-        $this->assertLessThan($areas['rsc'], $areas['sleeve']);
+        // A caixa gaveta é a caixa luva mais o fundo da luva: nunca menos.
+        $this->assertGreaterThan($areas['sleeve'], $areas['drawer']);
     }
 
     #[Test]
@@ -418,21 +433,38 @@ class PricingEngineTest extends TestCase
         }
     }
 
-    /* ── Caixa gaveta ──────────────────────────────────────────────────── */
+    /* ── Caixa luva e caixa gaveta ─────────────────────────────────────── */
 
     #[Test]
-    public function a_gaveta_soma_as_duas_pecas(): void
+    public function a_caixa_luva_soma_as_duas_pecas(): void
     {
-        // Gaveta 300×200×150, espessura 0:
+        // Caixa luva 300×200×150, espessura 0:
         //   gaveta = (300 + 2×200) × (150 + 2×200) = 700 × 550 = 385.000
         //   luva   = 2×((300+2) + (200+2)) + 35 = 1.043 de perímetro
         //            × 150 de profundidade                    = 156.450
         //   total  = 541.450 mm² = 0,54145 m²
         $result = $this->engine->calculate($this->input([
-            'boxModel' => BoxModel::Drawer,
+            'boxModel' => BoxModel::Sleeve,
         ]));
 
         $this->assertEqualsWithDelta(0.54145, $result->areaM2PerUnit, 0.000001);
+    }
+
+    #[Test]
+    public function a_caixa_gaveta_e_a_luva_com_o_fundo_fechado(): void
+    {
+        // As mesmas duas peças da caixa luva (541.450 mm²) mais o fundo da
+        // luva, do tamanho da boca por onde a gaveta passa:
+        //   fundo  = (300+2) × (200+2) = 302 × 202            =  61.004
+        //   total  = 602.454 mm² = 0,602454 m²
+        //
+        // É a ÚNICA diferença entre os dois modelos. Se a gaveta passar a
+        // custar outra coisa além do fundo, uma das fórmulas se desviou.
+        $gaveta = $this->engine->calculate($this->input(['boxModel' => BoxModel::Drawer]));
+        $luva = $this->engine->calculate($this->input(['boxModel' => BoxModel::Sleeve]));
+
+        $this->assertEqualsWithDelta(0.602454, $gaveta->areaM2PerUnit, 0.000001);
+        $this->assertEqualsWithDelta(0.061004, $gaveta->areaM2PerUnit - $luva->areaM2PerUnit, 0.000001);
     }
 
     #[Test]
@@ -454,13 +486,13 @@ class PricingEngineTest extends TestCase
     public function numa_caixa_larga_e_rasa_o_rsc_pode_consumir_mais(): void
     {
         // O contra-exemplo, documentado como teste para que ninguém "conserte"
-        // a fórmula da gaveta achando que ela está barata demais.
+        // a fórmula da caixa luva achando que ela está barata demais.
         $dims = ['widthMm' => 800, 'heightMm' => 200, 'depthMm' => 800];
 
-        $gaveta = $this->engine->calculate($this->input([...$dims, 'boxModel' => BoxModel::Drawer]));
+        $luva = $this->engine->calculate($this->input([...$dims, 'boxModel' => BoxModel::Sleeve]));
         $rsc = $this->engine->calculate($this->input([...$dims, 'boxModel' => BoxModel::Rsc]));
 
-        $this->assertGreaterThan($gaveta->areaM2PerUnit, $rsc->areaM2PerUnit);
+        $this->assertGreaterThan($luva->areaM2PerUnit, $rsc->areaM2PerUnit);
     }
 
     #[Test]
@@ -490,6 +522,278 @@ class PricingEngineTest extends TestCase
 
         $this->assertNull($result->lidWidthMm);
         $this->assertNull($result->lidHeightMm);
+    }
+
+    /* ── Caixa tampa solta com colarinho ───────────────────────────────── */
+
+    #[Test]
+    public function o_colarinho_soma_base_tampa_e_o_colarinho_com_fundo(): void
+    {
+        /*
+         * Colarinho 300×200×150, espessura 0 (folga de encaixe 2, refile 8):
+         *
+         *   tampa     = 304 × 154 (colarinho por fora + 2 de folga de cada lado),
+         *               altura (200 + 3×0) / 2                     = 100
+         *   base      = MESMA seção da tampa, altura 200 − 100      = 100
+         *   colarinho = bandeja de 300 × 150, até o teto: 200 + 0   = 200
+         *
+         *   base      = (304 + 200 + 8) × (154 + 200 + 8) = 512 × 362 = 185.344
+         *   tampa     = idem                                          = 185.344
+         *   colarinho = (300 + 400 + 8) × (150 + 400 + 8) = 708 × 558 = 395.064
+         *   total     = 765.752 mm² = 0,765752 m²
+         */
+        $result = $this->engine->calculate($this->input(['boxModel' => BoxModel::RigidCollar]));
+
+        $this->assertEqualsWithDelta(0.765752, $result->areaM2PerUnit, 0.000001);
+        $this->assertSame(304.0, $result->lidWidthMm);
+        $this->assertSame(154.0, $result->lidDepthMm);
+        $this->assertSame(100.0, $result->lidHeightMm);
+    }
+
+    #[Test]
+    public function o_revestimento_do_colarinho_tem_area_propria_e_forra_o_fundo(): void
+    {
+        /*
+         * Mesma caixa. O revestimento de base e tampa:
+         *   (304 + 200 + 30) × (154 + 200 + 30) = 534 × 384 = 205.056, ×2 = 410.112
+         *
+         * O do colarinho cobre as duas faces das paredes e passa pela borda,
+         * e ainda forra o fundo dele:
+         *   paredes = (2×(300 + 150) + 15) × (2×200 + 0) = 915 × 400 = 366.000
+         *   fundo   = 300 × 150                                     =  45.000
+         */
+        $result = $this->engine->calculate($this->input(['boxModel' => BoxModel::RigidCollar]));
+
+        $this->assertEqualsWithDelta(0.410112, $result->wrapAreaM2PerUnit, 0.000001);
+        $this->assertEqualsWithDelta(0.411, $result->collarWrapAreaM2PerUnit, 0.000001);
+    }
+
+    #[Test]
+    public function sem_material_proprio_o_colarinho_usa_o_revestimento_da_caixa(): void
+    {
+        // Revestimento a R$ 20/m², desperdício 10%:
+        //   (0,410112 + 0,411) × 1,1 × 20 = 18,064464 → R$ 18,0645
+        $result = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidCollar,
+            'wrapCostPerM2' => 20.0,
+        ]));
+
+        $this->assertEqualsWithDelta(18.0645, $result->wrapCost, 0.0001);
+    }
+
+    #[Test]
+    public function o_colarinho_de_outro_material_e_cobrado_pelo_preco_dele(): void
+    {
+        // Caixa a R$ 20/m², colarinho de camurça a R$ 50/m², desperdício 10%:
+        //   0,410112 × 1,1 × 20 + 0,411 × 1,1 × 50 = 9,022464 + 22,605 = 31,627464
+        $result = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidCollar,
+            'wrapCostPerM2' => 20.0,
+            'collarWrapCostPerM2' => 50.0,
+        ]));
+
+        $this->assertEqualsWithDelta(31.6275, $result->wrapCost, 0.0001);
+    }
+
+    #[Test]
+    public function o_material_do_colarinho_nao_vale_em_outro_modelo(): void
+    {
+        // Um material de colarinho esquecido na lista não pode cobrar nada
+        // numa tampa solta comum, que não tem colarinho.
+        $sem = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidTelescopic,
+            'wrapCostPerM2' => 20.0,
+        ]));
+
+        $com = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidTelescopic,
+            'wrapCostPerM2' => 20.0,
+            'collarWrapCostPerM2' => 50.0,
+        ]));
+
+        $this->assertSame($sem->wrapCost, $com->wrapCost);
+        $this->assertSame(0.0, $com->collarWrapAreaM2PerUnit);
+    }
+
+    #[Test]
+    public function base_e_tampa_dividem_a_altura_quando_a_tampa_muda(): void
+    {
+        // Tampa de 60 numa caixa de 200: a base fica com 200 − 60 = 140 e o
+        // colarinho continua indo até o teto. A soma não muda.
+        $result = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidCollar,
+            'lidHeightMm' => 60,
+        ]));
+
+        //   base      = (304 + 280 + 8) × (154 + 280 + 8) = 592 × 442 = 261.664
+        //   tampa     = (304 + 120 + 8) × (154 + 120 + 8) = 432 × 282 = 121.824
+        //   colarinho = 708 × 558                                     = 395.064
+        //   total     = 778.552 mm²
+        $this->assertEqualsWithDelta(0.778552, $result->areaM2PerUnit, 0.000001);
+    }
+
+    #[Test]
+    public function o_colarinho_pode_ser_mais_baixo_que_o_teto(): void
+    {
+        // Colarinho de 150 numa caixa de 200: só ele encolhe.
+        //   colarinho = (300 + 300 + 8) × (150 + 300 + 8) = 608 × 458 = 278.464
+        //   total     = 185.344 × 2 + 278.464 = 649.152 mm²
+        $result = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidCollar,
+            'collarHeightMm' => 150,
+        ]));
+
+        $this->assertEqualsWithDelta(0.649152, $result->areaM2PerUnit, 0.000001);
+    }
+
+    #[Test]
+    public function um_colarinho_mais_alto_que_o_teto_e_recusado(): void
+    {
+        // Até o teto da tampa são 200: um colarinho de 230 atravessaria a tampa.
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('Diminua a altura do colarinho');
+
+        $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidCollar,
+            'collarHeightMm' => 230,
+        ]));
+    }
+
+    #[Test]
+    public function um_colarinho_que_nao_passa_da_base_e_recusado(): void
+    {
+        // A base tem 100; um colarinho de 90 fica todo dentro dela, e a tampa
+        // não teria onde encaixar.
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('não passa da borda da base');
+
+        $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidCollar,
+            'collarHeightMm' => 90,
+        ]));
+    }
+
+    #[Test]
+    public function uma_tampa_que_nao_deixa_base_e_recusada(): void
+    {
+        // A caixa fechada tem 200; uma tampa de 200 não deixa base nenhuma para
+        // segurar o colarinho. Recusar é melhor que precificar.
+        $this->expectException(\DomainException::class);
+        $this->expectExceptionMessage('não deixa base para segurar o colarinho');
+
+        $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidCollar,
+            'lidHeightMm' => 200,
+        ]));
+    }
+
+    /* ── Caixa com pescoço ─────────────────────────────────────────────── */
+
+    #[Test]
+    public function o_pescoco_sugerido_divide_a_altura_em_tres(): void
+    {
+        /*
+         * Pescoço 300×200×150, espessura 0:
+         *   pescoço   = 15% de 200                    = 30
+         *   tampa     = (200 − 30) / 2                = 85
+         *   base      = 200 − 85 − 30                 = 85
+         *   colarinho = até o teto, onde a tampa pousa = 200
+         *
+         *   base      = (304 + 170 + 8) × (154 + 170 + 8) = 482 × 332 = 160.024
+         *   tampa     = idem                                          = 160.024
+         *   colarinho = 708 × 558                                     = 395.064
+         *   total     = 715.112 mm²
+         */
+        $result = $this->engine->calculate($this->input(['boxModel' => BoxModel::RigidNeck]));
+
+        $this->assertSame(85.0, $result->lidHeightMm);
+        $this->assertEqualsWithDelta(0.715112, $result->areaM2PerUnit, 0.000001);
+    }
+
+    #[Test]
+    public function o_pescoco_pedido_sai_da_base_e_nao_do_colarinho(): void
+    {
+        // Pescoço de 50 com a tampa sugerida (85): a base cai para 65, e o
+        // colarinho continua indo ao teto — é nele que a tampa pousa.
+        //   base      = (304 + 130 + 8) × (154 + 130 + 8) = 442 × 292 = 129.064
+        //   total     = 129.064 + 160.024 + 395.064        = 684.152 mm²
+        $result = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidNeck,
+            'neckHeightMm' => 50,
+        ]));
+
+        $this->assertEqualsWithDelta(0.684152, $result->areaM2PerUnit, 0.000001);
+    }
+
+    #[Test]
+    public function no_pescoco_a_altura_do_colarinho_e_ignorada(): void
+    {
+        // O colarinho do pescoço sempre vai ao teto. Uma altura esquecida no
+        // formulário não muda a caixa.
+        $padrao = $this->engine->calculate($this->input(['boxModel' => BoxModel::RigidNeck]));
+        $comAltura = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidNeck,
+            'collarHeightMm' => 120,
+        ]));
+
+        $this->assertSame($padrao->areaM2PerUnit, $comAltura->areaM2PerUnit);
+    }
+
+    /* ── Redondas com colarinho e com pescoço ──────────────────────────── */
+
+    #[Test]
+    public function a_redonda_com_colarinho_soma_tres_copos(): void
+    {
+        /*
+         * Redonda Ø120 × 90, espessura 0 (folga 2, refile 8). A profundidade
+         * vem 999 e precisa ser ignorada: a largura é o diâmetro.
+         *
+         *   tampa     = Ø124, altura 90 / 2 = 45   base = Ø124, altura 45
+         *   colarinho = Ø120, até o teto: 90
+         *
+         * Cada copo = corpo (π × Ø + 8) × altura + disco Ø² (pelo quadrado):
+         *   base      = (π×124 + 8) × 45 + 124²  = 33.266,09
+         *   tampa     = idem                     = 33.266,09
+         *   colarinho = (π×120 + 8) × 90 + 120²  = 49.049,20
+         *   total     ≈ 115.581,37 mm²
+         */
+        $result = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidRoundCollar,
+            'widthMm' => 120, 'heightMm' => 90, 'depthMm' => 999,
+        ]));
+
+        $this->assertEqualsWithDelta(0.115581, $result->areaM2PerUnit, 0.000001);
+        $this->assertSame(124.0, $result->lidWidthMm);
+        $this->assertSame(124.0, $result->lidDepthMm);
+    }
+
+    #[Test]
+    public function a_redonda_reveste_corpo_e_disco_e_o_colarinho_a_parte(): void
+    {
+        /*
+         * Base e tampa: tira (π×124 + 15) × (45 + 30) + disco 124², cada.
+         * Colarinho: (π×120 + 15) × (2×90) + forro do fundo 120².
+         */
+        $result = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidRoundCollar,
+            'widthMm' => 120, 'heightMm' => 90, 'depthMm' => 120,
+        ]));
+
+        $this->assertEqualsWithDelta(0.091436, $result->wrapAreaM2PerUnit, 0.000001);
+        $this->assertEqualsWithDelta(0.084958, $result->collarWrapAreaM2PerUnit, 0.000001);
+    }
+
+    #[Test]
+    public function a_redonda_com_pescoco_divide_a_altura_em_tres(): void
+    {
+        // Pescoço 15% de 90 = 13,5; tampa e base dividem o resto: 38,25 cada.
+        $result = $this->engine->calculate($this->input([
+            'boxModel' => BoxModel::RigidRoundNeck,
+            'widthMm' => 120, 'heightMm' => 90, 'depthMm' => 120,
+        ]));
+
+        $this->assertSame(38.25, $result->lidHeightMm);
+        $this->assertEqualsWithDelta(0.110214, $result->areaM2PerUnit, 0.000001);
     }
 
     /* ── Embalagem cilíndrica ──────────────────────────────────────────── */
@@ -605,179 +909,6 @@ class PricingEngineTest extends TestCase
         ]));
 
         $this->assertLessThan($caixa->areaM2PerUnit, $tubo->areaM2PerUnit);
-    }
-
-    /* ── Mailer box ────────────────────────────────────────────────────── */
-
-    #[Test]
-    public function a_mailer_soma_os_paineis_da_faca(): void
-    {
-        /*
-         * Mailer 300×200×150, espessura 0 — painel a painel, na ordem em que
-         * mailer/box-mailer.blend os corta. Com t = 0 os planos coincidem com
-         * as medidas pedidas, o que deixa a conta conferível a olho.
-         *
-         *   aba da parede = 0,24×150                   =  36
-         *   aba da tampa  = 0,86×200                   = 172
-         *   língua = parede + espessura                = 150 (t = 0)
-         *   lingueta = min(0,22×200; 0,06×300)         =  18
-         *   barbatana = 0,53×36 por 0,459×150          =  19,08 × 68,85
-         *   fendas em 0,29×150 ± 0,11×150              =  27 … 60
-         *
-         *   fundo            = 300 × 150               =  45.000
-         *   parede frontal   = 300 × 200               =  60.000
-         *   parede traseira  = 300 × 200               =  60.000
-         *   4 abas de parede = 4 × (36 × 200)          =  28.800
-         *   tampa            = 300 × 150               =  45.000
-         *   2 abas da tampa  = 2 × (120,9 × 172 − chanfro 2.769,05)
-         *                                              =  38.820,54
-         *   língua           = 300 × 150               =  45.000
-         *   2 barbatanas     = 2 × (19,08 × 68,85)     =   2.627,32
-         *   2 rolos externos = 2 × (150 × 200)         =  60.000
-         *   2 pontes         = 2 × (150 × 0)           =       0
-         *   2 rolos internos = 2 × (150 × 200)         =  60.000
-         *   4 linguetas      = 4 × (33 × 18)           =   2.376
-         *   total                                      = 447.623,85 mm²
-         */
-        $result = $this->engine->calculate($this->input([
-            'boxModel' => BoxModel::Mailer,
-        ]));
-
-        $this->assertEqualsWithDelta(0.44762385, $result->areaM2PerUnit, 0.000001);
-    }
-
-    #[Test]
-    public function na_mailer_cada_milimetro_de_altura_pesa_mais_que_o_dobro_do_rsc(): void
-    {
-        /*
-         * A ASSINATURA do modelo, e a razão de ele existir separado do RSC.
-         *
-         * A lateral rolada sobe, dobra e desce: cada milímetro de altura entra
-         * duas vezes no blank, contra uma no RSC. Somado à parede frontal, que
-         * também rola, e às abas da tampa (que também crescem com a altura), a
-         * mailer fica mais de duas vezes mais sensível à altura.
-         *
-         * Se alguém "simplificar" o rolo para parede simples, esta razão cai
-         * para perto de 1 e o teste quebra — que é exatamente o ponto.
-         */
-        /*
-         * Caixa FUNDA (400 de profundidade) de propósito: numa caixa rasa o
-         * teto das abas pega e trava justamente os termos que crescem com a
-         * altura, mascarando a assinatura que este teste existe para fixar.
-         */
-        $delta = function (BoxModel $model): float {
-            $baixa = $this->engine->calculate($this->input([
-                'boxModel' => $model, 'heightMm' => 100, 'depthMm' => 400,
-            ]));
-            $alta = $this->engine->calculate($this->input([
-                'boxModel' => $model, 'heightMm' => 200, 'depthMm' => 400,
-            ]));
-
-            return $alta->areaM2PerUnit - $baixa->areaM2PerUnit;
-        };
-
-        $this->assertGreaterThan(2.0, $delta(BoxModel::Mailer) / $delta(BoxModel::Rsc));
-    }
-
-    #[Test]
-    public function a_lingueta_da_mailer_para_na_largura_da_caixa(): void
-    {
-        /*
-         * A lingueta prende o rolo ao fundo entrando numa fenda que fica a uma
-         * lingueta da borda. Ela acompanha a ALTURA, mas numa caixa alta e
-         * estreita 0,22 da altura passaria da largura disponível: a fenda
-         * cairia fora do fundo e a caixa seria cobrada por uma trava que não
-         * existe. Daí o segundo teto, em fração da largura.
-         *
-         * 300×400×80 (alta e rasa): lingueta = min(0,22×400 = 88; 0,06×300) = 18.
-         *   aba de parede = 0,24×80 = 19,2   aba da tampa = 0,86×400 = 344
-         *   língua = parede, mas o teto é a tampa: min(400; 80) = 80
-         *   fundo            = 300 × 80                =  24.000
-         *   paredes          = 2 × (300 × 400)         = 240.000
-         *   4 abas de parede = 4 × (19,2 × 400)        =  30.720
-         *   tampa            = 300 × 80                =  24.000
-         *   2 abas da tampa  = 2 × (64,48 × 344 − chanfro 5.535,17)
-         *                                              =  33.285,99
-         *   língua           = 300 × 80                =  24.000
-         *   2 barbatanas     = 2 × (10,176 × 36,72)    =     747,33
-         *   rolos + pontes   = 2 × (80 × 400) × 2      = 128.000
-         *   4 linguetas      = 4 × (17,6 × 18)         =   1.267,20
-         *   total                                      = 506.020,52 mm²
-         */
-        $alta = $this->engine->calculate($this->input([
-            'boxModel' => BoxModel::Mailer,
-            'widthMm' => 300, 'heightMm' => 400, 'depthMm' => 80,
-        ]));
-
-        $this->assertEqualsWithDelta(0.50602052, $alta->areaM2PerUnit, 0.000001);
-
-        /*
-         * O outro lado do ramo: caixa larga e rasa, onde quem governa é a
-         * altura e a lingueta encolhe junto com ela.
-         *
-         * 400×40×150: lingueta = min(0,22×40 = 8,8; 0,06×400 = 24) = 8,8.
-         *   fundo            = 400 × 150               =  60.000
-         *   paredes          = 2 × (400 × 40)          =  32.000
-         *   4 abas de parede = 4 × (36 × 40)           =   5.760
-         *   tampa            = 400 × 150               =  60.000
-         *   2 abas da tampa  = 2 × (120,9 × 34,4 − chanfro 110,76)
-         *                                              =   8.207,16
-         *   língua           = 400 × 40                =  16.000
-         *   2 barbatanas     = 2 × (19,08 × 18,36)     =     700,62
-         *   rolos + pontes   = 2 × (150 × 40) × 2      =  24.000
-         *   4 linguetas      = 4 × (33 × 8,8)          =   1.161,60
-         *   total                                      = 207.829,38 mm²
-         */
-        $rasa = $this->engine->calculate($this->input([
-            'boxModel' => BoxModel::Mailer,
-            'widthMm' => 400, 'heightMm' => 40, 'depthMm' => 150,
-        ]));
-
-        $this->assertEqualsWithDelta(0.20782938, $rasa->areaM2PerUnit, 0.000001);
-    }
-
-    #[Test]
-    public function a_volta_do_rolo_consome_material(): void
-    {
-        /*
-         * A PONTE do rolo é material de verdade: a dobra de 180° no topo
-         * engole duas espessuras, e são duas pontes por caixa. Com papelão
-         * fino ela some (2×0 = 0) e com 7mm vale 14mm ao longo de toda a
-         * profundidade.
-         *
-         * A espessura entra uma segunda vez, e é a razão de o consumo subir:
-         * as medidas pedidas são as INTERNAS, então os planos de dobra se
-         * afastam para dar lugar às camadas — a largura ganha 5t, e cada
-         * camada do rolo precisa contornar as outras.
-         *
-         * 300×200×150 com t=7 → planos 335 × 157 × 203,5.
-         *   ponte          = 2 × (157 × 14)       =   4.396
-         *   total                                  = 477.820,01 mm²
-         */
-        $fina = $this->engine->calculate($this->input([
-            'boxModel' => BoxModel::Mailer,
-            'material' => $this->material(['thickness_mm' => 0.0]),
-        ]));
-
-        $grossa = $this->engine->calculate($this->input([
-            'boxModel' => BoxModel::Mailer,
-            'material' => $this->material(['thickness_mm' => 7.0]),
-        ]));
-
-        $this->assertEqualsWithDelta(0.47782001, $grossa->areaM2PerUnit, 0.000001);
-        $this->assertGreaterThan($fina->areaM2PerUnit, $grossa->areaM2PerUnit);
-    }
-
-    #[Test]
-    public function a_mailer_nao_tem_tampa_separada(): void
-    {
-        // A tampa é articulada, parte da mesma chapa: não existe peça solta a
-        // dimensionar, e o formulário não deve oferecer campos de tampa.
-        $result = $this->engine->calculate($this->input(['boxModel' => BoxModel::Mailer]));
-
-        $this->assertFalse(BoxModel::Mailer->hasSeparateLid());
-        $this->assertNull($result->lidWidthMm);
-        $this->assertNull($result->lidHeightMm);
     }
 
     #[Test]

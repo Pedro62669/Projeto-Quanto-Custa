@@ -13,8 +13,11 @@ export type BoxModel =
   | "pouch"
   | "tube"
   | "drawer"
-  | "mailer"
   | "rigid_telescopic"
+  | "rigid_collar"
+  | "rigid_neck"
+  | "rigid_round_collar"
+  | "rigid_round_neck"
   | "rigid_book"
   | "rigid_book_flap"
   | "rigid_magnet"
@@ -33,7 +36,7 @@ export type PricingMode = "markup" | "margin";
 export type MaterialUnit = "m2" | "kg" | "un";
 
 /** O papel de um material dentro da peça. ⚠️ Espelha o enum ComponentRole. */
-export type ComponentRole = "structure" | "wrap" | "hardware" | "cradle";
+export type ComponentRole = "structure" | "wrap" | "collar_wrap" | "hardware" | "cradle";
 
 /** Construções de berço interno. ⚠️ Espelha o enum CradleType. */
 export type CradleType =
@@ -235,6 +238,15 @@ export interface QuoteSpecification {
   lid_height_mm: number | null;
 
   /**
+   * Altura total do colarinho (mm), na caixa com colarinho. Null = automático:
+   * até o teto da tampa.
+   */
+  collar_height_mm?: number | null;
+
+  /** Altura do pescoço à mostra (mm), na caixa com pescoço. Null = sugerida. */
+  neck_height_mm?: number | null;
+
+  /**
    * Lista de materiais — cartonagem rígida.
    *
    * `wrap_cost_per_m2` é o papel de revestimento, já normalizado para R$/m²
@@ -242,6 +254,12 @@ export interface QuoteSpecification {
    * modelos dobrados, onde o material é um só.
    */
   wrap_cost_per_m2?: number | null;
+
+  /**
+   * Revestimento do colarinho, em R$/m² — só na caixa com colarinho. Null é o
+   * colarinho revestido com o papel da caixa, e não "de graça".
+   */
+  collar_wrap_cost_per_m2?: number | null;
 
   /** Ímãs, fechos, fitas. Ausente ou vazio = sem ferragem. */
   hardware?: HardwareLine[];
@@ -338,6 +356,12 @@ export interface PricingBreakdown {
 
   /** Área do revestimento por peça (m²); 0 fora da cartonagem rígida. */
   wrap_area_m2_per_unit: number;
+
+  /**
+   * Área do revestimento do colarinho por peça (m²); 0 fora da caixa com
+   * colarinho. O custo dela já está em `wrap_cost`.
+   */
+  collar_wrap_area_m2_per_unit: number;
 
   /** Área do berço por peça (m²); 0 em espuma, que é volumétrica. */
   cradle_area_m2_per_unit: number;

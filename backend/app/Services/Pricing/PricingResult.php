@@ -23,6 +23,13 @@ final readonly class PricingResult
         /** Área do revestimento por peça (m²); 0 fora da cartonagem rígida. */
         public float $wrapAreaM2PerUnit,
 
+        /**
+         * Área do revestimento do colarinho por peça (m²); 0 fora da caixa com
+         * colarinho. Separada porque pode ser outro material — é o que a lista
+         * de compras precisa saber. O CUSTO dela já está em `wrapCost`.
+         */
+        public float $collarWrapAreaM2PerUnit,
+
         /** Área do berço por peça (m²); 0 em espuma, que é volumétrica. */
         public float $cradleAreaM2PerUnit,
 
@@ -90,6 +97,7 @@ final readonly class PricingResult
             'blank_width_mm' => $this->blankWidthMm,
             'blank_height_mm' => $this->blankHeightMm,
             'wrap_area_m2_per_unit' => $this->wrapAreaM2PerUnit,
+            'collar_wrap_area_m2_per_unit' => $this->collarWrapAreaM2PerUnit,
             'cradle_area_m2_per_unit' => $this->cradleAreaM2PerUnit,
             'cradle_volume_m3_per_unit' => $this->cradleVolumeM3PerUnit,
             'lid_width_mm' => $this->lidWidthMm,

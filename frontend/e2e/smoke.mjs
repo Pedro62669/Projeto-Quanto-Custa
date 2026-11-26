@@ -7,7 +7,7 @@ import { abrirNavegador, pastaDeSaida } from "./browser.mjs";
 const BASE = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 
 /** A API, para conferir a tela contra a fonte do dado — não para substituí-la. */
-const API = process.env.E2E_API_URL ?? "http://localhost:8000/api";
+const API = process.env.E2E_API_URL ?? "http://localhost:8001/api";
 
 /**
  * Credenciais por variável de ambiente, com o default do InitialDataSeeder.
@@ -873,37 +873,6 @@ check(
   "a gaveta (luva + gaveta) consome mais que um RSC",
   areaGaveta > areaRsc && areaRsc > 0,
   `gaveta ${areaGaveta} m² > rsc ${areaRsc} m²`,
-);
-
-// ── Mailer box ───────────────────────────────────────────────────────────
-//
-// A caixa continua 200×100×150, a mesma medida usada acima — o RSC já foi
-// medido nessa proporção e serve de referência de graça.
-await page.click("#box-model");
-await page.click('[role="option"]:has-text("Mailer box")');
-await esperaEmDia();
-
-const areaMailer = await areaPorUnidade();
-
-/*
- * A lateral ROLADA é a assinatura do modelo: ela sobe, dobra 180° no topo e
- * desce por dentro, então cada milímetro de altura entra duas vezes no blank.
- * Somado à parede frontal, que também rola, a mailer não tem como consumir
- * menos que um RSC das mesmas medidas.
- *
- * Se alguém simplificar o rolo para parede simples, este check cai junto.
- */
-check(
-  "a mailer (paredes roladas) consome mais que um RSC",
-  areaMailer > areaRsc && areaRsc > 0,
-  `mailer ${areaMailer} m² > rsc ${areaRsc} m²`,
-);
-
-// A tampa é articulada, parte da mesma chapa: não existe peça de tampa a
-// dimensionar, e oferecer os campos sugeriria um grau de liberdade que não há.
-check(
-  "a mailer não expõe campos de tampa",
-  (await page.locator("#lid-height").count()) === 0,
 );
 
 // ── Slider de abertura ───────────────────────────────────────────────────

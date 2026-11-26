@@ -102,6 +102,12 @@ export default function FichaTecnicaPage() {
         {f.cut_template.wrap.length > 0 && (
           <TabelaDePecas titulo="Revestimento" pecas={f.cut_template.wrap} />
         )}
+        {(f.cut_template.collar_wrap?.length ?? 0) > 0 && (
+          <TabelaDePecas
+            titulo="Revestimento do colarinho"
+            pecas={f.cut_template.collar_wrap ?? []}
+          />
+        )}
 
         {Array.isArray(f.cut_template.notes) && f.cut_template.notes.length > 0 && (
           <ul className="space-y-1 rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">

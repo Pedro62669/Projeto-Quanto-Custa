@@ -69,6 +69,21 @@ final readonly class PricingInput
         public ?float $wrapCostPerM2 = null,
 
         /**
+         * Custo por m² do revestimento do COLARINHO — só na caixa com colarinho.
+         *
+         * Null não é "de graça": é o colarinho revestido com o mesmo papel da
+         * caixa, e o motor cai para `wrapCostPerM2`. É o caso comum — o
+         * material próprio é para quando o forro é outro (veludo, camurça).
+         */
+        public ?float $collarWrapCostPerM2 = null,
+
+        /** Altura total do colarinho (mm); null = até o teto da tampa. Só na caixa com colarinho. */
+        public ?float $collarHeightMm = null,
+
+        /** Altura do pescoço à mostra (mm); null = sugerida. Só na caixa com pescoço. */
+        public ?float $neckHeightMm = null,
+
+        /**
          * Ferragem da peça: ímãs, fechos, fitas. Cobrada por unidade.
          *
          * Lista e não campo único porque uma caixa ímã leva 4 ímãs E fita de
@@ -147,6 +162,7 @@ final readonly class PricingInput
         array $hardware = [],
         ?array $cradle = null,
         array $customParts = [],
+        ?float $collarWrapCostPerM2 = null,
     ): self {
         $boxModel = BoxModel::from($data['box_model'] ?? BoxModel::Rsc->value);
 
@@ -187,6 +203,21 @@ final readonly class PricingInput
              * caixa dobrada com fecho.
              */
             wrapCostPerM2: $boxModel->isRigid() ? $wrapCostPerM2 : null,
+
+            // Mesma regra, mais estreita: só existe colarinho num modelo.
+            collarWrapCostPerM2: $boxModel->isCollar() ? $collarWrapCostPerM2 : null,
+
+            /*
+             * Cada medida só vale no modelo que a usa. Uma altura de colarinho
+             * esquecida no formulário não pode mudar a caixa com pescoço, em
+             * que o colarinho sempre vai até o teto — nem nada fora da família.
+             */
+            collarHeightMm: $boxModel->isCollar() && ! $boxModel->isNeck() && isset($data['collar_height_mm'])
+                ? (float) $data['collar_height_mm']
+                : null,
+            neckHeightMm: $boxModel->isNeck() && isset($data['neck_height_mm'])
+                ? (float) $data['neck_height_mm']
+                : null,
             hardware: $hardware,
 
             // O berço vale em qualquer modelo: caixa dobrada também acomoda.

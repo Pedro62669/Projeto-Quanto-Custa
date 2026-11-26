@@ -48,6 +48,14 @@ class Quote extends Model
             'width_mm' => 'integer',
             'height_mm' => 'integer',
             'depth_mm' => 'integer',
+
+            // Medidas opcionais (null = automático). Sem o cast o banco as
+            // devolve como texto ("60.00"), e o motor TS somaria texto.
+            'lid_width_mm' => 'float',
+            'lid_depth_mm' => 'float',
+            'lid_height_mm' => 'float',
+            'collar_height_mm' => 'float',
+            'neck_height_mm' => 'float',
             'quantity' => 'integer',
 
             'cradle_type' => CradleType::class,

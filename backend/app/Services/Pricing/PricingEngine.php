@@ -96,8 +96,14 @@ final class PricingEngine
             $netWrapAreaPerUnit = $consumo['wrap_net_m2'];
             $grossWrapAreaPerUnit = $consumo['wrap_gross_m2'];
             $wrapCost = $consumo['wrap_cost'];
+
+            $netCollarWrapAreaPerUnit = 0.0;
         } else {
-            $blankCalculator = new BlankCalculator(thicknessMm: $material->thickness_mm ?? 0.0);
+            $blankCalculator = new BlankCalculator(
+                thicknessMm: $material->thickness_mm ?? 0.0,
+                collarHeightMm: $input->collarHeightMm,
+                neckHeightMm: $input->neckHeightMm,
+            );
 
             /*
              * A tampa é resolvida ANTES do plano de corte, e de propósito: o
@@ -157,6 +163,30 @@ final class PricingEngine
             $wrapCost = $input->wrapCostPerM2 === null
                 ? 0.0
                 : $grossWrapAreaPerUnit * $input->wrapCostPerM2;
+
+            /*
+             * Revestimento do colarinho: área própria, preço próprio.
+             *
+             * Sem material próprio, o colarinho é revestido com o papel da
+             * caixa — e cobrado por ele. Sem papel nenhum, nada é cobrado, a
+             * mesma regra do revestimento logo acima. O custo entra em
+             * `wrapCost`: é revestimento, só que de outra folha.
+             */
+            $netCollarWrapAreaPerUnit = $blankCalculator->collarWrapAreaInSquareMeters(
+                $input->boxModel,
+                $input->widthMm,
+                $input->heightMm,
+                $input->depthMm,
+                $lid,
+            );
+
+            $custoDoColarinho = $input->collarWrapCostPerM2 ?? $input->wrapCostPerM2;
+
+            if ($custoDoColarinho !== null) {
+                $wrapCost += $netCollarWrapAreaPerUnit
+                    * (1 + $input->wastePercent / 100)
+                    * $custoDoColarinho;
+            }
         }
 
         $grossAreaTotal = $grossAreaPerUnit * $input->quantity;
@@ -296,6 +326,7 @@ final class PricingEngine
             blankWidthMm: round($blank['width'], 2),
             blankHeightMm: round($blank['height'], 2),
             wrapAreaM2PerUnit: round($netWrapAreaPerUnit, 6),
+            collarWrapAreaM2PerUnit: round($netCollarWrapAreaPerUnit, 6),
             cradleAreaM2PerUnit: round($cradleAreaPerUnit, 6),
             cradleVolumeM3PerUnit: round($cradleVolumePerUnit, 9),
 

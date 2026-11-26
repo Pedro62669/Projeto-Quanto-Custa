@@ -59,6 +59,11 @@ class SimulateQuoteRequest extends FormRequest
             'lid_depth_mm' => ['nullable', 'numeric', 'min:10', 'max:3200', 'gte:depth_mm'],
             'lid_height_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
 
+            // Família do colarinho. Se a combinação fecha a caixa é o motor
+            // quem diz (collarLayout), com a explicação do que mudar.
+            'collar_height_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
+            'neck_height_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
+
             /*
              * Lista de materiais — cartonagem rígida e ferragem.
              *
@@ -142,7 +147,7 @@ class SimulateQuoteRequest extends FormRequest
         return [
             'material_id.exists' => 'A matéria-prima selecionada não existe ou está inativa.',
             'components.*.material_id.exists' => 'Um dos materiais da lista não existe ou está inativo.',
-            'components.*.role.enum' => 'O papel do material deve ser estrutura, revestimento ou ferragem.',
+            'components.*.role.enum' => 'O papel do material deve ser estrutura, revestimento, revestimento do colarinho, ferragem ou berço.',
             'custom_parts.required' => 'O modelo livre precisa de ao menos uma peça. '
                 .'Informe as chapas e folhas que serão cortadas, com medida e quantidade.',
             'custom_parts.*.material_id.exists' => 'Uma das peças aponta para um material que não existe ou está inativo.',

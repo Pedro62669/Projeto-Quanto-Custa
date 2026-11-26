@@ -29,6 +29,8 @@ import { ListaDeMateriais } from "@/components/calculator/ListaDeMateriais";
 import {
   defaultLidDimensions,
   hasSeparateLid,
+  isCollar,
+  isNeck,
   isCylindrical,
   isFree,
 } from "@/lib/pricing/engine";
@@ -238,6 +240,7 @@ export function DimensionForm() {
 
       {/* ── Tampa: bandeja e tubo têm peça separada ─────────────────────── */}
       {hasSeparateLid(spec.box_model) && <LidFields />}
+      {isCollar(spec.box_model) && <CamposDoColarinho />}
 
       <Separator />
 
@@ -404,6 +407,81 @@ export function DimensionForm() {
 }
 
 /**
+ * A altura que a família do colarinho deixa ajustar — uma por modelo.
+ *
+ * Na caixa com colarinho é a altura do COLARINHO: por padrão ele vai até o teto
+ * da tampa, mas pode ser mais baixo. Na caixa com pescoço é a altura do
+ * PESCOÇO, a faixa à mostra; o colarinho ali sempre vai até o teto, porque é
+ * nele que a tampa pousa.
+ *
+ * Mesmo padrão dos campos da tampa: nasce com a sugestão, em automático, e
+ * digitar fixa o valor. Se a combinação não fechar a caixa, quem explica é o
+ * motor — a mensagem aparece no resumo, dizendo o que mudar.
+ */
+function CamposDoColarinho() {
+  const { spec, material, updateSpec } = useQuoteStore(
+    useShallow((s) => ({
+      spec: s.spec,
+      material: s.materials.find((m) => m.id === s.spec.material_id) ?? null,
+      updateSpec: s.updateSpec,
+    })),
+  );
+
+  const t = material?.thickness_mm ?? 0;
+  const pescoco = isNeck(spec.box_model);
+
+  // As sugestões do motor: até o teto da tampa, e o pescoço de 15% da altura.
+  const sugerido = pescoco ? spec.height_mm * 0.15 : spec.height_mm + t;
+  const atual = pescoco ? spec.neck_height_mm : spec.collar_height_mm;
+  const manual = atual != null;
+
+  const arredonda = (v: number) => Math.round(v * 10) / 10;
+
+  return (
+    <section className="space-y-3 rounded-lg border border-dashed p-3">
+      <header className="flex items-center gap-2">
+        <Layers className="size-4 text-brand" />
+        <h2 className="text-sm font-semibold">{pescoco ? "Pescoço" : "Colarinho"}</h2>
+
+        {manual ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto h-6 gap-1 px-2 text-xs font-normal text-muted-foreground"
+            onClick={() =>
+              updateSpec(pescoco ? { neck_height_mm: null } : { collar_height_mm: null })
+            }
+          >
+            <RotateCcw className="size-3" />
+            Automático
+          </Button>
+        ) : (
+          <span className="ml-auto text-xs text-muted-foreground">
+            automático · acompanha a caixa
+          </span>
+        )}
+      </header>
+
+      <DimensionInput
+        id={pescoco ? "neck-height" : "collar-height"}
+        label={pescoco ? "Altura do pescoço" : "Altura do colarinho"}
+        value={arredonda(atual ?? sugerido)}
+        onChange={(valor) =>
+          updateSpec(pescoco ? { neck_height_mm: valor } : { collar_height_mm: valor })
+        }
+        min={1}
+      />
+
+      <p className="text-xs text-muted-foreground">
+        {pescoco
+          ? "A faixa do colarinho que fica à mostra entre a tampa e a base com a caixa fechada."
+          : "Do fundo do colarinho até a borda. Pode ser mais baixo que o teto da tampa, mas precisa passar da borda da base."}
+      </p>
+    </section>
+  );
+}
+
+/**
  * Medidas da tampa.
  *
  * Os campos nascem preenchidos com a sugestão calculada a partir da base e
@@ -510,7 +588,7 @@ function LidFields() {
 
       <p className="text-xs text-muted-foreground">
         {cilindrico
-          ? "A tampa encaixa por fora: o diâmetro não pode ser menor que o do tubo."
+          ? "A tampa encaixa por fora: o diâmetro não pode ser menor que o da caixa."
           : "A tampa encaixa por fora: largura e profundidade não podem ser menores que as da caixa."}
       </p>
     </section>

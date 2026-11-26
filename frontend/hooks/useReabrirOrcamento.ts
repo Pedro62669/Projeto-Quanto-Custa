@@ -115,6 +115,8 @@ export function useReabrirOrcamento(pronto: boolean): Reabertura | null {
           lid_width_mm: q.specification.lid_width_mm,
           lid_depth_mm: q.specification.lid_depth_mm,
           lid_height_mm: q.specification.lid_height_mm,
+          collar_height_mm: q.specification.collar_height_mm ?? null,
+          neck_height_mm: q.specification.neck_height_mm ?? null,
 
           // Perda, minutos, margem e modo vivem em `parameters` porque não
           // descrevem a peça — a mesma caixa com outra margem continua a mesma

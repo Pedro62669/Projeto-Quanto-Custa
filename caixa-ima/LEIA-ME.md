@@ -11,11 +11,10 @@ Como [`caixa-envio/`](../caixa-envio/), e pela mesma razão de fundo: o modelo �
 que atende toda a família rígida de livro (`isBook`), incluindo as três caixas
 ímã.
 
-Quem é carregado em tempo de execução é só a mailer, e ela precisou de um
-tratamento inteiro para sobreviver ao redimensionamento — o `.glb` tem UMA
-medida, e esticar por eixo cisalha painel girado. A solução foi escalar cada um
-dos 23 painéis no espaço dele. Um modelo assado a mais significaria repetir esse
-trabalho a cada caixa nova.
+Um modelo assado (`.glb`) tem UMA medida, e esticá-lo por eixo até a caixa que
+o usuário digitou cisalha todo painel girado. Fazê-lo sobreviver ao
+redimensionamento exige escalar cada painel no espaço dele — trabalho a repetir
+a cada caixa nova.
 
 Desenhar custa uma função e resolve de uma vez: cada painel nasce com a medida
 certa em qualquer proporção, e nada cisalha.

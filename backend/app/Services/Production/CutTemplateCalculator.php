@@ -58,15 +58,29 @@ final class CutTemplateCalculator
         float $thicknessMm,
         ?array $lidMm = null,
         array $customParts = [],
+        ?float $collarHeightMm = null,
+        ?float $neckHeightMm = null,
     ): array {
         if ($model->isFree()) {
             return $this->freeTemplate($customParts);
         }
 
-        $calculator = new BlankCalculator(thicknessMm: $thicknessMm);
+        // As alturas do colarinho e do pescoço entram no MESMO calculador que
+        // precifica: é ele que decide a altura de cada peça.
+        $calculator = new BlankCalculator(
+            thicknessMm: $thicknessMm,
+            collarHeightMm: $collarHeightMm,
+            neckHeightMm: $neckHeightMm,
+        );
 
         if ($model->isBook()) {
             return $this->bookTemplate($calculator, $model, $widthMm, $heightMm, $depthMm, $thicknessMm);
+        }
+
+        if ($model->isCollar()) {
+            return $this->collarTemplate(
+                $calculator, $model, $widthMm, $heightMm, $depthMm, $thicknessMm, $lidMm,
+            );
         }
 
         if ($model === BoxModel::RigidTelescopic) {
@@ -115,6 +129,124 @@ final class CutTemplateCalculator
                 'As paredes laterais são mais longas: elas envolvem a espessura das paredes frente/trás.',
                 self::AVISO_FORRO,
             ],
+        ];
+    }
+
+    /**
+     * Família do colarinho: base, tampa e colarinho, cada um em cinco painéis.
+     *
+     * Base e tampa têm a MESMA seção — é o que alinha as paredes com a caixa
+     * fechada. O colarinho é uma bandeja com a medida interna. O revestimento
+     * dele sai num grupo próprio (`collar_wrap`) porque costuma ser outro
+     * material, cortado de outra folha.
+     *
+     * Todas as medidas saem de BlankCalculator::collarLayout(), a mesma que
+     * precifica.
+     */
+    private function collarTemplate(
+        BlankCalculator $calculator,
+        BoxModel $model,
+        float $w,
+        float $h,
+        float $d,
+        float $t,
+        ?array $lidMm,
+    ): array {
+        $lid = $lidMm ?? $calculator->defaultLidDimensions($model, $w, $h, $d);
+        $l = $calculator->collarLayout($model, $w, $h, $d, $t, $lid);
+
+        $sobra = round($t + $l['collarH'] - $l['baseH'], 1);
+
+        $notas = [
+            'As medidas internas são as do vão DENTRO do colarinho.',
+            "Cole o colarinho no fundo da base. Ele sobra {$sobra} mm acima da borda da base.",
+            'O revestimento do colarinho cobre as duas faces das paredes, passa por cima da borda e forra o fundo dele.',
+        ];
+
+        if ($l['neckH'] > 0) {
+            $notas[] = 'Caixa com pescoço: a tampa pousa no topo do colarinho e deixa '
+                .round($l['neckH'], 1).' mm dele à mostra. Capriche no revestimento dessa faixa.';
+        }
+
+        $notas[] = self::AVISO_FORRO;
+
+        /*
+         * Redonda: cada peça é um copo — corpo enrolado e disco. As medidas dos
+         * corpos saem de BlankCalculator::roundCup(), a mesma que precifica, e
+         * as do revestimento seguem roundWrapPiece().
+         */
+        if ($model->isCylindrical()) {
+            $copo = function (string $nome, string $disco, float $diametro, float $altura) use ($calculator, $t): array {
+                $corpo = $calculator->roundCup($diametro, $altura, $t)['corpo'];
+
+                return [
+                    $this->peca("{$nome} — corpo (enrolado)", $corpo, $altura),
+                    $this->peca("{$nome} — {$disco} (disco Ø ".round($diametro, 1).')', $diametro, $diametro),
+                ];
+            };
+
+            $pele = fn (string $nome, float $diametro, float $altura): array => [
+                $this->peca(
+                    "Revestimento do corpo {$nome}",
+                    M_PI * ($diametro + 2 * $t) + self::TURN_IN_MM,
+                    $altura + 2 * self::TURN_IN_MM,
+                ),
+                $this->peca(
+                    "Revestimento do disco {$nome} (Ø ".round($diametro + 2 * $t, 1).')',
+                    $diametro + 2 * $t,
+                    $diametro + 2 * $t,
+                ),
+            ];
+
+            return [
+                'structure' => [
+                    ...$copo('Base', 'fundo', $l['baseW'], $l['baseH']),
+                    ...$copo('Tampa', 'teto', $lid['width'], $lid['height']),
+                    ...$copo('Colarinho', 'fundo', $w, $l['collarH']),
+                ],
+                'wrap' => [
+                    ...$pele('da base', $l['baseW'], $l['baseH']),
+                    ...$pele('da tampa', $lid['width'], $lid['height']),
+                ],
+                'collar_wrap' => [
+                    $this->peca(
+                        'Revestimento das paredes do colarinho',
+                        M_PI * $l['collarW'] + self::TURN_IN_MM,
+                        2 * $l['collarH'] + $t,
+                    ),
+                    $this->peca('Forro do fundo do colarinho (disco Ø '.round($w, 1).')', $w, $w),
+                ],
+                'notes' => [
+                    // Sem o aviso do forro: a redonda não leva forro interno à parte.
+                    ...array_filter($notas, fn (string $n): bool => $n !== self::AVISO_FORRO),
+                    'Os discos são cobrados pelo quadrado de onde saem: aninhe-os na folha para '
+                        .'aproveitar os cantos.',
+                ],
+            ];
+        }
+
+        return [
+            'structure' => [
+                ...$this->rigidBoxPanels('Base', $l['baseW'], $l['baseH'], $l['baseD'], $t),
+                ...$this->rigidBoxPanels('Tampa', $lid['width'], $lid['height'], $lid['depth'], $t),
+                ...$this->rigidBoxPanels('Colarinho', $w, $l['collarH'], $d, $t),
+            ],
+            'wrap' => [
+                $this->wrapSheet('Revestimento externo da base', $l['baseW'], $l['baseH'], $l['baseD'], $t),
+                $this->wrapSheet('Revestimento externo da tampa', $lid['width'], $lid['height'], $lid['depth'], $t),
+                $this->innerLining('Forro interno do fundo da base', $l['baseW'], $l['baseD'], $t),
+                $this->innerLining('Forro interno do fundo da tampa', $lid['width'], $lid['depth'], $t),
+            ],
+            'collar_wrap' => [
+                // As mesmas duas folhas que collarWrapAreaInSquareMeters() cobra.
+                $this->peca(
+                    'Revestimento das paredes do colarinho',
+                    2 * ($l['collarW'] + $l['collarD']) + self::TURN_IN_MM,
+                    2 * $l['collarH'] + $t,
+                ),
+                $this->peca('Forro do fundo do colarinho', $w, $d),
+            ],
+            'notes' => $notas,
         ];
     }
 

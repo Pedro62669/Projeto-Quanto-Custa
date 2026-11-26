@@ -7,6 +7,7 @@ import {
   isFree,
   isMagnet,
   isRigid,
+  isCollar,
 } from "@/lib/pricing/engine";
 import type {
   BoxModel,
@@ -49,6 +50,8 @@ const DEFAULT_SPEC: QuoteSpecification = {
   lid_width_mm: null,
   lid_depth_mm: null,
   lid_height_mm: null,
+  collar_height_mm: null,
+  neck_height_mm: null,
 };
 
 /* ── Peças do modelo livre ────────────────────────────────────────────────── */
@@ -214,15 +217,25 @@ function paraOMotor(
   components: ComponentInput[],
   materiais: Material[],
   spec: QuoteSpecification,
-): Pick<QuoteSpecification, "wrap_cost_per_m2" | "hardware" | "cradle"> {
+): Pick<
+  QuoteSpecification,
+  "wrap_cost_per_m2" | "collar_wrap_cost_per_m2" | "hardware" | "cradle"
+> {
   const acha = (id: number) => materiais.find((m) => m.id === id);
 
   const wrap = components.find((c) => c.role === "wrap");
+  const collarWrap = components.find((c) => c.role === "collar_wrap");
   const cradle = components.find((c) => c.role === "cradle");
   const cradleMaterial = cradle ? acha(cradle.material_id) : undefined;
 
   return {
     wrap_cost_per_m2: wrap ? (acha(wrap.material_id)?.cost_per_m2 ?? null) : null,
+
+    // Sem material próprio, null: o motor reveste o colarinho com o papel da
+    // caixa, como o servidor.
+    collar_wrap_cost_per_m2: collarWrap
+      ? (acha(collarWrap.material_id)?.cost_per_m2 ?? null)
+      : null,
 
     hardware: components.flatMap((c) => {
       if (c.role !== "hardware") return [];
@@ -566,6 +579,7 @@ export const useQuoteStore = create<QuoteState>()(
        */
       const compativeis = (spec.components ?? []).filter((c) => {
         if (c.role === "wrap") return isRigid(model);
+        if (c.role === "collar_wrap") return isCollar(model);
         if (c.role === "hardware") return isMagnet(model);
 
         return true;
@@ -888,6 +902,10 @@ export const selectDimensions = (s: QuoteState) => ({
   lidWidthMm: s.spec.lid_width_mm,
   lidDepthMm: s.spec.lid_depth_mm,
   lidHeightMm: s.spec.lid_height_mm,
+
+  // Idem para as alturas da família do colarinho.
+  collarHeightMm: s.spec.collar_height_mm ?? null,
+  neckHeightMm: s.spec.neck_height_mm ?? null,
 });
 
 export const selectActiveMaterial = (s: QuoteState) =>
