@@ -37,3 +37,11 @@ npm-debug.log*
 # é o backup automático do Blender — muda a cada salvamento e não descreve nada
 # que o .blend já não descreva.
 *.blend1
+
+# Vídeo de demonstração: fica só na máquina de quem edita, com o script que
+# grava as telas para ele.
+/video/
+/frontend/e2e/gravar-telas.mjs
+
+# HDRI que o 3D não usa mais: a luz da cena é gerada no próprio BoxViewer.
+/frontend/public/hdri/
