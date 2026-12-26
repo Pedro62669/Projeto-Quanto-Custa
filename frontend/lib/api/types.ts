@@ -501,8 +501,10 @@ export interface TransactionPayload {
 export interface Installment {
   id: number;
   transaction_id: number;
-  number: number;
-  total: number;
+  // Os nomes das colunas, como a API devolve: a tela lia `number` e `total`,
+  // que nunca existiram, e mostrava "parcela de" sem número nenhum.
+  installment_number: number;
+  total_installments: number;
   amount: number;
   due_date: string;
   payment_date: string | null;

@@ -88,7 +88,7 @@ function Conteudo() {
         <div className="min-w-0">
           <p className="truncate">{p.transaction?.description ?? "—"}</p>
           <p className="text-xs text-muted-foreground">
-            parcela {p.number} de {p.total}
+            parcela {p.installment_number} de {p.total_installments}
           </p>
         </div>
       ),
