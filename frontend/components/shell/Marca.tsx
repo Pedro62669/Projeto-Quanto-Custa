@@ -1,29 +1,59 @@
+import Image from "next/image";
+
 import { cn } from "@/lib/utils";
 
 /** O nome por extenso — o que a sigla quer dizer. */
 export const NOME_POR_EXTENSO = "Plataforma de Layout Inteligente para Processos";
 
 /**
- * O nome do sistema, escrito como logotipo: PLIP.
+ * A logo do PLIP, do kit de marca (`public/marca/`): a caixa com a tampa do
+ * "P" e o nome ao lado.
  *
- * Futura extra negrito, oblíqua e em caixa alta — o desenho clássico de marca
- * esportiva. A sigla já é maiúscula; a classe `uppercase` fica para que o
- * logotipo não dependa de alguém digitar o nome certo em cada lugar.
+ * Duas versões, e o tema escolhe: a de letras escuras no tema claro e a de
+ * letras brancas no escuro. As duas vão para a página e o CSS esconde uma —
+ * trocar por JavaScript faria a logo piscar na versão errada até o tema ser
+ * lido.
  *
- * O `title` entrega o nome por extenso a quem para o ponteiro sobre a sigla:
- * quatro letras não explicam o que o sistema é.
+ * O tamanho vem de quem usa, pela ALTURA (`h-8`, `h-16`…); a largura segue a
+ * proporção do desenho. SVG, então fica nítida em qualquer tamanho e tela.
  *
- * As letras vão apertadas (`tracking` negativo), menos o par L-I. O pé do L
- * avança para a direita e, no mesmo aperto das outras, encosta no I. Por isso
- * o L leva uma margem própria: as outras continuam juntas e só esse par abre.
+ * O `alt` diz o nome, e o `title` o nome por extenso: quatro letras não
+ * explicam o que o sistema é.
  */
-export function Marca({ className }: { className?: string }) {
+export function Marca({
+  className,
+  destaque = false,
+}: {
+  className?: string;
+  /**
+   * A logo é a maior imagem da primeira tela (no login, é a única). Ali ela
+   * não pode esperar a carga preguiçosa: é o que o navegador mede como a
+   * pintura principal.
+   */
+  destaque?: boolean;
+}) {
+  const comum = {
+    width: 335,
+    height: 118,
+    title: NOME_POR_EXTENSO,
+    draggable: false,
+    priority: destaque,
+  };
+
   return (
-    <span
-      title={NOME_POR_EXTENSO}
-      className={cn("font-marca font-extrabold uppercase italic tracking-[-0.05em]", className)}
-    >
-      P<span className="mr-[0.07em]">L</span>IP
-    </span>
+    <>
+      <Image
+        {...comum}
+        src="/marca/plip-logo.svg"
+        alt="PLIP"
+        className={cn("w-auto select-none dark:hidden", className)}
+      />
+      <Image
+        {...comum}
+        src="/marca/plip-logo-branco.svg"
+        alt="PLIP"
+        className={cn("hidden w-auto select-none dark:block", className)}
+      />
+    </>
   );
 }

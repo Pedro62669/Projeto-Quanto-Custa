@@ -58,8 +58,8 @@ export function CabecalhoPublico() {
       )}
     >
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5">
-        <Link href="/" aria-label="PLIP, início">
-          <Marca className="text-[1.75rem] leading-none sm:text-[2rem]" />
+        <Link href="/" aria-label="PLIP, início" className="flex items-center">
+          <Marca className="h-9 sm:h-10" destaque />
         </Link>
 
         <nav aria-label="Seções" className="hidden items-center gap-7 md:flex">

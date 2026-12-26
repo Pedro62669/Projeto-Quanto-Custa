@@ -765,10 +765,9 @@ function Fechamento() {
 function Rodape() {
   return (
     <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-5 px-5 py-10 text-sm text-muted-foreground">
-      <div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Marca className="h-6" />
         <p>
-          <Marca className="text-foreground" />
-          <span className="mx-2 text-border">·</span>
           {NOME_POR_EXTENSO}
           <span className="mx-2 text-border">·</span>© {new Date().getFullYear()}
         </p>

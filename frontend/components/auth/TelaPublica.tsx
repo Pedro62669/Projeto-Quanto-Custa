@@ -20,7 +20,7 @@ export function TelaPublica({
   rodape,
   largura = "max-w-sm",
 }: {
-  /** Texto, ou o próprio logotipo (`<Marca />`) na tela de login. */
+  /** O título da tela, abaixo da logo. */
   titulo: React.ReactNode;
   descricao?: string;
   children: React.ReactNode;
@@ -43,10 +43,10 @@ export function TelaPublica({
 
       <div className={`entra relative w-full space-y-6 ${largura}`}>
         <header className="space-y-2 text-center">
-          {/* O nome, igual em todo lugar. Leva à página de vendas: quem chegou
+          {/* A logo, igual em todo lugar. Leva à página de vendas: quem chegou
               aqui por engano tem como voltar. */}
-          <Link href="/" className="mx-auto block w-fit" aria-label="PLIP, início">
-            <Marca className="text-5xl" />
+          <Link href="/" className="mx-auto flex w-fit" aria-label="PLIP, início">
+            <Marca className="h-16" destaque />
           </Link>
           <h1 className="pt-2 text-2xl font-semibold tracking-tight">{titulo}</h1>
           {descricao && <p className="text-sm text-muted-foreground">{descricao}</p>}

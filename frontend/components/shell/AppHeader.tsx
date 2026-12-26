@@ -90,16 +90,16 @@ export function AppHeader() {
         {/*
           A marca, como atalho para o painel.
 
-          O mesmo nome da página de vendas e do login. É a única assinatura
+          A mesma logo da página de vendas e do login. É a única assinatura
           do produto dentro do sistema; o texto ao lado é da EMPRESA, e é ele
           que a pessoa lê. O traço vertical separa um do outro.
         */}
         <Link
           href="/painel"
           aria-label="Painel inicial"
-          className="hidden shrink-0 border-r border-border pr-3 sm:block"
+          className="hidden shrink-0 items-center border-r border-border pr-3 sm:flex"
         >
-          <Marca className="text-xl leading-none" />
+          <Marca className="h-7" />
         </Link>
 
         <div className="min-w-0">
