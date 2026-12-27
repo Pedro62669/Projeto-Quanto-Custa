@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api;
 
 use App\Enums\ComponentRole;
+use App\Enums\CradleType;
 use App\Http\Controllers\Controller;
 use App\Models\Material;
 use App\Models\Quote;
@@ -156,6 +157,9 @@ class TechnicalSheetController extends Controller
                     'thickness_mm' => $thickness,
                     'quantity' => $quote->quantity,
                     'material' => $snapshot['material']['name'] ?? $quote->material?->name,
+                    'has_cradle_drawing' => $quote->cradle_type !== null
+                        && $quote->cradle_type !== CradleType::DividerGrid
+                        && ($quote->cradle_layout['niches'] ?? []) !== [],
                 ],
 
                 'cut_template' => $gabarito,

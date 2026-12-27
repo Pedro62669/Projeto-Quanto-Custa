@@ -16,10 +16,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+import { BaixarDesenho } from "@/components/calculator/BaixarDesenho";
 import { ErrorState } from "@/components/data/states";
 import { PlanoDeCorte } from "@/components/producao/PlanoDeCorte";
 import { useApi } from "@/hooks/useApi";
 import { api, type CutPiece } from "@/lib/api";
+import type { QuoteSpecification } from "@/lib/pricing/types";
 import { formatarData } from "@/lib/rotulos";
 
 /**
@@ -104,6 +106,18 @@ export default function FichaTecnicaPage() {
         )}
         {(f.cut_template.cradle?.length ?? 0) > 0 && (
           <TabelaDePecas titulo="Berço" pecas={f.cut_template.cradle ?? []} />
+        )}
+        {f.specification.has_cradle_drawing && (
+          <div className="print:hidden">
+            <BaixarDesenho
+              busca={async () => {
+                const q = await api.quotes.get(id);
+                return { ...q.specification, components: q.components } as QuoteSpecification;
+              }}
+              espessura={f.specification.thickness_mm}
+              nome={`berco-${f.quote.reference}`}
+            />
+          </div>
         )}
         {(f.cut_template.collar_wrap?.length ?? 0) > 0 && (
           <TabelaDePecas

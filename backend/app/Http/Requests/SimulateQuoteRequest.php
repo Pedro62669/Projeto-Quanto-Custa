@@ -198,30 +198,10 @@ class SimulateQuoteRequest extends FormRequest
              * recorte fora da base ou sobreposto é aviso na tela, e não recusa,
              * para um desenho pela metade não travar o orçamento.
              */
-            'cradle_layout' => ['nullable', 'array:width_mm,depth_mm,margin_mm,spacing_mm,auto,niches,cut_margin_mm,lining_margin_mm,base_board_material_id,base_lining_material_id'],
-            'cradle_layout.width_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
-            'cradle_layout.depth_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
-            'cradle_layout.margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'cradle_layout.spacing_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            // Espaçamento do corte e vinco (ou a aba, no de papel) e virada do forro.
-            'cradle_layout.cut_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'cradle_layout.lining_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            // Material próprio da peça. Ausente = o padrão; null = sem a peça.
-            ...array_fill_keys([
-                'cradle_layout.base_board_material_id', 'cradle_layout.base_lining_material_id',
-                'cradle_layout.niches.*.board_material_id', 'cradle_layout.niches.*.lining_material_id',
-            ], ['nullable', 'integer', Rule::exists('materials', 'id')->where('is_active', true)]),
-            'cradle_layout.auto' => ['nullable', 'boolean'],
-            'cradle_layout.niches' => ['nullable', 'list', 'max:30'],
-            'cradle_layout.niches.*' => ['array:id,name,shape,width_mm,depth_mm,clearance_mm,x_mm,y_mm,board_material_id,lining_material_id'],
-            'cradle_layout.niches.*.id' => ['required', 'string', 'max:40'],
-            'cradle_layout.niches.*.name' => ['nullable', 'string', 'max:80'],
-            'cradle_layout.niches.*.shape' => ['required', 'in:rect,circle'],
-            'cradle_layout.niches.*.width_mm' => ['required', 'numeric', 'min:1', 'max:3000'],
-            'cradle_layout.niches.*.depth_mm' => ['required', 'numeric', 'min:1', 'max:3000'],
-            'cradle_layout.niches.*.clearance_mm' => ['required', 'numeric', 'min:0', 'max:200'],
-            'cradle_layout.niches.*.x_mm' => ['required', 'numeric', 'between:-3000,3000'],
-            'cradle_layout.niches.*.y_mm' => ['required', 'numeric', 'between:-3000,3000'],
+            ...self::cradleLayoutRules(
+                'cradle_layout',
+                ['nullable', 'integer', Rule::exists('materials', 'id')->where('is_active', true)],
+            ),
 
             /*
              * Peças medidas à mão — modelo livre.
@@ -264,6 +244,42 @@ class SimulateQuoteRequest extends FormRequest
 
             // Por CAIXA, não pelo lote — ver a migration.
             'custom_parts.*.quantity' => ['required', 'integer', 'min:1', 'max:500'],
+        ];
+    }
+
+    /**
+     * As regras do desenho do berço, que a biblioteca também usa.
+     *
+     * @param  list<mixed>  $material  Como conferir o material próprio de cada peça.
+     * @return array<string, mixed>
+     */
+    public static function cradleLayoutRules(string $campo, array $material): array
+    {
+        return [
+            $campo => ['nullable', 'array:width_mm,depth_mm,margin_mm,spacing_mm,auto,niches,cut_margin_mm,lining_margin_mm,base_board_material_id,base_lining_material_id'],
+            "{$campo}.width_mm" => ['nullable', 'numeric', 'min:1', 'max:3000'],
+            "{$campo}.depth_mm" => ['nullable', 'numeric', 'min:1', 'max:3000'],
+            "{$campo}.margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.spacing_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            // Espaçamento do corte e vinco (ou a aba, no de papel) e virada do forro.
+            "{$campo}.cut_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.lining_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            // Material próprio da peça. Ausente = o padrão; null = sem a peça.
+            ...array_fill_keys([
+                "{$campo}.base_board_material_id", "{$campo}.base_lining_material_id",
+                "{$campo}.niches.*.board_material_id", "{$campo}.niches.*.lining_material_id",
+            ], $material),
+            "{$campo}.auto" => ['nullable', 'boolean'],
+            "{$campo}.niches" => ['nullable', 'list', 'max:30'],
+            "{$campo}.niches.*" => ['array:id,name,shape,width_mm,depth_mm,clearance_mm,x_mm,y_mm,board_material_id,lining_material_id'],
+            "{$campo}.niches.*.id" => ['required', 'string', 'max:40'],
+            "{$campo}.niches.*.name" => ['nullable', 'string', 'max:80'],
+            "{$campo}.niches.*.shape" => ['required', 'in:rect,circle'],
+            "{$campo}.niches.*.width_mm" => ['required', 'numeric', 'min:1', 'max:3000'],
+            "{$campo}.niches.*.depth_mm" => ['required', 'numeric', 'min:1', 'max:3000'],
+            "{$campo}.niches.*.clearance_mm" => ['required', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.niches.*.x_mm" => ['required', 'numeric', 'between:-3000,3000'],
+            "{$campo}.niches.*.y_mm" => ['required', 'numeric', 'between:-3000,3000'],
         ];
     }
 

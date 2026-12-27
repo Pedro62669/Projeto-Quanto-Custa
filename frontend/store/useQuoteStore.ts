@@ -132,7 +132,7 @@ export function materiaisParaPeca(
  * desenvolvimento aberto na rede local (http://192.168.x.x) ele é `undefined` e
  * derrubaria a tela ao adicionar a primeira peça.
  */
-function novoId(): string {
+export function novoId(): string {
   return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `peca-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;

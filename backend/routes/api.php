@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BillingWebhookController;
 use App\Http\Controllers\Api\ClientController;
 use App\Http\Controllers\Api\CompanyController;
+use App\Http\Controllers\Api\CradlePresetController;
 use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\FinancialDashboardController;
 use App\Http\Controllers\Api\InstallmentController;
@@ -221,6 +222,9 @@ Route::middleware(['auth:sanctum', EnsureSubscriptionIsActive::class])->group(fu
     Route::apiResource('clients', ClientController::class)->middleware('quota:clients');
     Route::apiResource('suppliers', SupplierController::class);
     Route::apiResource('products', ProductController::class);
+
+    // A biblioteca do berço: desenhos e produtos para usar em outros orçamentos.
+    Route::apiResource('cradle-presets', CradlePresetController::class)->except('show');
 
     /*
      * Aprovar é lançar dinheiro, não editar um campo — daí a rota própria.

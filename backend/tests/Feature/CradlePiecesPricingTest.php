@@ -144,7 +144,8 @@ class CradlePiecesPricingTest extends TestCase
         foreach (['rigid_telescopic', 'rsc'] as $modelo) {
             $id = $this->postJson('/api/quotes', $this->spec([], ['client_name' => 'Ana', 'box_model' => $modelo]))
                 ->assertCreated()->json('data.id');
-            $ficha = $this->getJson("/api/quotes/{$id}/technical-sheet")->assertOk();
+            $ficha = $this->getJson("/api/quotes/{$id}/technical-sheet")->assertOk()
+                ->assertJsonPath('data.specification.has_cradle_drawing', true);
 
             $this->assertContains('Nicho 1 (Vela) — papelão', collect($ficha->json('data.cut_template.cradle'))->pluck('name'), $modelo);
             $this->assertContains('Nicho 1 (Vela) — papelão', collect($ficha->json('data.picking_list'))->pluck('piece'), $modelo);

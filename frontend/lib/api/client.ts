@@ -120,12 +120,16 @@ export async function baixarArquivo(path: string, nomeSugerido: string): Promise
     throw new ApiError(`Falha ao baixar o arquivo (HTTP ${response.status})`, response.status);
   }
 
-  const blob = await response.blob();
+  salvarArquivo(await response.blob(), nomeSugerido);
+}
+
+/** Entrega ao navegador um arquivo que já está na memória. */
+export function salvarArquivo(blob: Blob, nome: string): void {
   const url = URL.createObjectURL(blob);
 
   const link = document.createElement("a");
   link.href = url;
-  link.download = nomeSugerido;
+  link.download = nome;
   document.body.appendChild(link);
   link.click();
   link.remove();

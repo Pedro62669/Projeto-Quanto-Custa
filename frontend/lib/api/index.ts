@@ -12,6 +12,8 @@ import type {
   CompanyPayload,
   CompanyUser,
   CostSettingVersion,
+  CradlePreset,
+  CradlePresetPayload,
   Equipment,
   FinancialDashboard,
   FixedCost,
@@ -31,7 +33,7 @@ import type {
   TransactionPayload,
 } from "./types";
 
-export { ApiError, TOKEN_STORAGE_KEY, baixarArquivo, toPage } from "./client";
+export { ApiError, TOKEN_STORAGE_KEY, baixarArquivo, salvarArquivo, toPage } from "./client";
 export type { ListParams, Page } from "./client";
 export { buscarVitrine } from "./vitrine";
 export * from "./types";
@@ -260,6 +262,9 @@ export const api = {
    */
   materials: crud<MaterialAdmin, MaterialPayload>("/admin/materials"),
   clients: crud<Client>("/clients"),
+  /** A biblioteca do berço: desenhos e produtos salvos. */
+  cradlePresets: crudSimples<CradlePreset, CradlePresetPayload>("/cradle-presets"),
+
   suppliers: crud<Supplier, SupplierPayload>("/suppliers"),
 
   products: {

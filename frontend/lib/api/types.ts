@@ -7,7 +7,12 @@
  * `lib/pricing/types.ts`; aqui ficam os do resto do sistema.
  */
 
-import type { CradleLayout, SheetParams } from "@/lib/pricing/types";
+import type {
+  CradleLayout,
+  CradleNiche,
+  CradleType,
+  SheetParams,
+} from "@/lib/pricing/types";
 
 /* ── Sessão ─────────────────────────────────────────────────────────────── */
 
@@ -221,6 +226,29 @@ export interface SupplierPayload {
   is_active: boolean;
   material_ids: number[];
 }
+
+/** Um produto da biblioteca do berço: um recorte sem posição. */
+export type CradleProductData = Pick<
+  CradleNiche,
+  "shape" | "width_mm" | "depth_mm" | "clearance_mm"
+>;
+
+/** Um berço inteiro da biblioteca. */
+export interface CradlePresetData {
+  cradle_type: CradleType;
+  cradle_height_ratio: number | null;
+  cradle_layout: CradleLayout;
+}
+
+export type CradlePreset = { id: number; name: string } & (
+  | { kind: "product"; data: CradleProductData }
+  | { kind: "cradle"; data: CradlePresetData }
+);
+
+/** Sem o `id`: o que se envia ao salvar. */
+export type CradlePresetPayload =
+  | { kind: "product"; name: string; data: CradleProductData }
+  | { kind: "cradle"; name: string; data: CradlePresetData };
 
 export interface Product {
   id: number;
@@ -438,6 +466,8 @@ export interface TechnicalSheet {
     thickness_mm: number;
     quantity: number;
     material: string | null;
+    /** Há recortes desenhados, e o berço pode ser baixado para corte. */
+    has_cradle_drawing?: boolean;
   };
   cut_template: {
     structure: CutPiece[];
