@@ -11,13 +11,14 @@ import {
   Html,
   Lightformer,
 } from "@react-three/drei";
-import { Rotate3d, ScanSearch } from "lucide-react";
+import { Eye, EyeOff, Rotate3d, ScanSearch } from "lucide-react";
 import {
   BoxMesh,
   assemblyHeightUnits,
   assemblyRadiusUnits,
   deltaDeQuadro,
   hasAperture,
+  hidesInterior,
   type BoxMeshProps,
 } from "./BoxMesh";
 import { Slider } from "@/components/ui/slider";
@@ -77,7 +78,17 @@ export function BoxViewer({
   const [reenquadre, setReenquadre] = useState(0);
 
   const modelo = boxProps.boxModel ?? "rsc";
-  const temAbertura = hasAperture(modelo);
+
+  /*
+   * Ver por dentro: a caixa sem a tampa. Nulo = a pessoa não escolheu, e aí vale
+   * o que faz sentido: com o berço desenhado, é ele que se quer ver.
+   */
+  const [verPorDentro, setVerPorDentro] = useState<boolean | null>(null);
+  const temInterior = boxProps.cradle != null && hidesInterior(modelo);
+  const porDentro = temInterior && (verPorDentro ?? true);
+
+  // Sem a tampa na cena não há o que abrir.
+  const temAbertura = hasAperture(modelo) && !porDentro;
 
   return (
     <div className={`palco-3d relative h-full w-full ${className}`}>
@@ -172,7 +183,12 @@ export function BoxViewer({
 
           {/* ── Cena ───────────────────────────────────────────────────── */}
           {/* Modelo sem peça móvel ignora a abertura e fica sempre montado. */}
-          <BoxMesh {...boxProps} aperture={temAbertura ? abertura : 1} />
+          <BoxMesh
+            {...boxProps}
+            openView={porDentro}
+            // Por dentro a gaveta fica no centro, fora da luva escondida.
+            aperture={porDentro ? 0 : temAbertura ? abertura : 1}
+          />
 
           {/*
             O chão, em duas sombras que fazem trabalhos diferentes.
@@ -284,14 +300,30 @@ export function BoxViewer({
       <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-2">
         {/* `pointer-events-auto` só no botão, pela mesma razão do slider: o
             resto da faixa precisa deixar o arrasto chegar à órbita. */}
-        <button
-          type="button"
-          onClick={() => setReenquadre((n) => n + 1)}
-          className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/70 bg-background/85 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-xs backdrop-blur transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          <ScanSearch className="size-3.5 text-brand-strong" aria-hidden />
-          Recentralizar
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setReenquadre((n) => n + 1)}
+            className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/70 bg-background/85 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-xs backdrop-blur transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <ScanSearch className="size-3.5 text-brand-strong" aria-hidden />
+            Recentralizar
+          </button>
+          {temInterior && (
+            <button
+              type="button"
+              onClick={() => setVerPorDentro(!porDentro)}
+              className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/70 bg-background/85 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-xs backdrop-blur transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {porDentro ? (
+                <Eye className="size-3.5 text-brand-strong" aria-hidden />
+              ) : (
+                <EyeOff className="size-3.5 text-brand-strong" aria-hidden />
+              )}
+              {porDentro ? "Mostrar a caixa inteira" : "Ver por dentro"}
+            </button>
+          )}
+        </div>
 
         <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <Rotate3d className="size-3.5" aria-hidden />

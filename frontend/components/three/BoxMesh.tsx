@@ -13,6 +13,7 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { Edges, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import type { BoxModel, SheetParams } from "@/lib/pricing/types";
+import type { CradleScene } from "@/lib/cradle-layout";
 import { neckHeight } from "@/lib/pricing/collar-box";
 import { plateMeasures } from "@/lib/pricing/elevation-plate";
 import { foldableMeasures } from "@/lib/pricing/foldable-box";
@@ -134,6 +135,12 @@ export interface BoxMeshProps extends BoxDimensions {
   /** Cor da placa de elevação. Ausente, ela sai na cor da caixa. */
   plateColorHex?: string | null;
 
+  /** Sem a tampa (ou a luva), para ver o que vai dentro. */
+  openView?: boolean;
+
+  /** O berço com os recortes; null = sem berço desenhado. */
+  cradle?: CradleScene | null;
+
   /** Altura total do colarinho (mm), na caixa com colarinho; null = até o teto. */
   collarHeightMm?: number | null;
 
@@ -201,6 +208,14 @@ const APERTURAS: Record<BoxModel, { topo: boolean; fundo: boolean }> = {
    */
   free: { topo: true, fundo: false },
 };
+
+/**
+ * Modelos em que a tampa ou a luva cobre o interior até quando a caixa está
+ * aberta. Nos outros a tampa sai da frente, ou não existe.
+ */
+export function hidesInterior(model: BoxModel): boolean {
+  return !(model === "rsc" || model === "rigid_basket" || model === "free" || isBook(model));
+}
 
 /**
  * Modelos que têm peça móvel — e portanto uma abertura para animar.
@@ -819,6 +834,136 @@ function PlacaMesh({
   );
 }
 
+/** O contorno de um recorte ou da base. No Shape o Y aponta para o fundo da caixa. */
+function contorno<T extends THREE.Path>(
+  forma: T,
+  redondo: boolean,
+  x: number,
+  y: number,
+  w: number,
+  d: number,
+): T {
+  if (redondo) {
+    forma.absellipse(x, -y, w / 2, d / 2, 0, 2 * Math.PI, false, 0);
+    return forma;
+  }
+
+  forma.moveTo(x - w / 2, -y - d / 2);
+  forma.lineTo(x + w / 2, -y - d / 2);
+  forma.lineTo(x + w / 2, -y + d / 2);
+  forma.lineTo(x - w / 2, -y + d / 2);
+  forma.closePath();
+  return forma;
+}
+
+/**
+ * O berço dentro da caixa, com os recortes onde o editor os pôs.
+ *
+ * Um bloco vazado desenha os dois casos: na espuma é o que ela é, e no papelão
+ * as paredes do furo são as da caixinha que desce até o fundo — o que muda é o
+ * piso dela. O oco entre uma caixinha e outra fica sob a chapa e ninguém o vê.
+ *
+ * Fica centralizado e preenche o vão: a parede desenhada é mais grossa que a
+ * real, então o conjunto encolhe por igual o que faltar, sem deformar o círculo.
+ */
+function BercoMesh({
+  berco,
+  fator,
+  vaoW,
+  vaoD,
+  alto,
+  piso,
+  t,
+  z = 0,
+  showEdges,
+}: {
+  berco: CradleScene;
+  fator: number;
+  /** O espaço livre dentro da caixa, em unidades de cena. */
+  vaoW: number;
+  vaoD: number;
+  /** Do piso até onde o berço pode subir sem encostar na tampa fechada. */
+  alto: number;
+  piso: number;
+  t: number;
+  z?: number;
+  showEdges: boolean;
+}) {
+  // Um fio de folga, para as faces do berço não coincidirem com as da parede.
+  const w = Math.max(Math.min(berco.widthMm * fator, vaoW - 0.1 * t), 0.001);
+  const d = Math.max(Math.min(berco.depthMm * fator, vaoD - 0.1 * t), 0.001);
+  const h = Math.max(Math.min(berco.heightMm * fator, alto), t);
+
+  const { bloco, pisos, extrusao, extrusaoDoPiso } = useMemo(() => {
+    const escala = 0.999 * Math.min(w / berco.widthMm, d / berco.depthMm);
+    const recorte = <T extends THREE.Path>(forma: T, c: CradleScene["cuts"][number]) =>
+      contorno(forma, c.shape === "circle", c.x * escala, c.y * escala, c.w * escala, c.d * escala);
+
+    const bloco = contorno(new THREE.Shape(), berco.round, 0, 0, w, d);
+    bloco.holes = berco.cuts.map((c) => recorte(new THREE.Path(), c));
+
+    return {
+      bloco,
+      pisos: berco.pockets ? berco.cuts.map((c) => recorte(new THREE.Shape(), c)) : [],
+      extrusao: { depth: h, bevelEnabled: false, curveSegments: TUBO_SEGMENTOS },
+      extrusaoDoPiso: { depth: t / 2, bevelEnabled: false, curveSegments: TUBO_SEGMENTOS },
+    };
+  }, [berco, w, d, h, t]);
+
+  const cor = berco.colorHex ?? COR_PADRAO;
+
+  return (
+    <CorDaPeca value={cor}>
+      {/* A extrusão sobe em Z; deitada, o Z dela vira a altura. */}
+      <group position={[0, piso, z]} rotation-x={-Math.PI / 2}>
+        <mesh castShadow receiveShadow>
+          <extrudeGeometry args={[bloco, extrusao]} />
+          <FlatMaterial colorHex={cor} />
+          {showEdges && <Vincos threshold={30} />}
+        </mesh>
+        {pisos.length > 0 && (
+          <mesh receiveShadow>
+            <extrudeGeometry args={[pisos, extrusaoDoPiso]} />
+            <FlatMaterial colorHex={cor} />
+          </mesh>
+        )}
+      </group>
+    </CorDaPeca>
+  );
+}
+
+/** O que vai dentro da caixa: a placa no fundo e o berço em cima dela. */
+function DentroDaCaixa({
+  placa,
+  berco,
+  alto,
+  redonda,
+  ...vao
+}: {
+  placa: PlacaNaCena | null;
+  berco: CradleScene | null;
+  fator: number;
+  vaoW: number;
+  vaoD: number;
+  alto: number;
+  piso: number;
+  t: number;
+  z?: number;
+  redonda?: boolean;
+  showEdges: boolean;
+}) {
+  const daPlaca = placa ? vao.t : 0;
+
+  return (
+    <>
+      {placa && <PlacaMesh {...vao} placa={placa} redonda={redonda} />}
+      {berco && (
+        <BercoMesh {...vao} berco={berco} piso={vao.piso + daPlaca} alto={alto - daPlaca} />
+      )}
+    </>
+  );
+}
+
 /**
  * Caixa livro: capa de painéis articulados + berço colado na contracapa.
  *
@@ -839,6 +984,7 @@ function LivroMesh({
   espessuraMm,
   sheetParams,
   placa,
+  berco,
   abertura,
   material,
   showEdges,
@@ -850,6 +996,7 @@ function LivroMesh({
   espessuraMm: number;
   sheetParams?: SheetParams | null;
   placa: PlacaNaCena | null;
+  berco: CradleScene | null;
   abertura: number;
   material: ReactNode;
   showEdges: boolean;
@@ -1130,18 +1277,19 @@ function LivroMesh({
         })}
 
       {/* Na dobrável o fundo é a contracapa, e a placa entra entre as abas. */}
-      {placa && (
-        <PlacaMesh
-          placa={placa}
-          fator={fator}
-          vaoW={bercoW - 2 * t}
-          vaoD={l.abaDaLateral > 0 ? bercoD - 3.1 * t : bercoD - 2 * t}
-          piso={l.abaDaLateral > 0 ? t / 2 : 1.5 * t}
-          t={t}
-          z={l.abaDaLateral > 0 ? -0.55 * t : 0}
-          showEdges={showEdges}
-        />
-      )}
+      <DentroDaCaixa
+        placa={placa}
+        berco={berco}
+        // Até a face de baixo da tampa fechada.
+        alto={l.abaDaLateral > 0 ? lombada - 1.1 * t : bercoH - 0.1 * t}
+        fator={fator}
+        vaoW={bercoW - 2 * t}
+        vaoD={l.abaDaLateral > 0 ? bercoD - 3.1 * t : bercoD - 2 * t}
+        piso={l.abaDaLateral > 0 ? t / 2 : 1.5 * t}
+        t={t}
+        z={l.abaDaLateral > 0 ? -0.55 * t : 0}
+        showEdges={showEdges}
+      />
 
       {/* ── Berço: bandeja de quatro paredes colada sobre a contracapa ─── */}
       {l.abaDaLateral === 0 && (
@@ -1180,6 +1328,8 @@ function GavetaMesh({
   material,
   showEdges,
   fundoFechado,
+  berco,
+  semTampa,
 }: {
   widthMm: number;
   heightMm: number;
@@ -1190,6 +1340,8 @@ function GavetaMesh({
   showEdges: boolean;
   /** Fecha a ponta de trás da luva: é o que faz da caixa luva uma gaveta. */
   fundoFechado: boolean;
+  berco: CradleScene | null;
+  semTampa: boolean;
 }) {
   // Usa o deslize MÁXIMO, não o atual: normalizar pela posição corrente faria
   // a peça inchar conforme o usuário fecha a gaveta.
@@ -1248,7 +1400,8 @@ function GavetaMesh({
 
   return (
     // Eleva o conjunto para que a base da luva encoste no chão.
-    <group position={[0, t, 0]}>
+    <group position={[0, semTampa ? 0 : t, 0]}>
+      <group visible={!semTampa}>
       {/* ── Luva: cinta fechada em volta da gaveta ─────────────────────── */}
       {painel(secaoW + 2 * t, t, d, 0, -t / 2, 0, "luva-fundo")}
       {painel(secaoW + 2 * t, t, d, 0, secaoH + t / 2, 0, "luva-topo")}
@@ -1262,6 +1415,7 @@ function GavetaMesh({
        */}
       {fundoFechado &&
         painel(secaoW + 2 * t, secaoH + 2 * t, t, 0, secaoH / 2, -(d + t) / 2, "luva-tras")}
+      </group>
 
       {/*
        * ── Gaveta: bandeja que desliza ───────────────────────────────────
@@ -1276,6 +1430,20 @@ function GavetaMesh({
         {painel(t, gavetaH, d, (gavetaW - t) / 2, gavetaH / 2, 0, "gav-dir")}
         {painel(gavetaW - 2 * t, gavetaH, t, 0, gavetaH / 2, (d - t) / 2, "gav-frente")}
         {painel(gavetaW - 2 * t, gavetaH, t, 0, gavetaH / 2, -(d - t) / 2, "gav-tras")}
+
+        {/* Na gaveta o berço corre junto com ela. */}
+        {berco && (
+          <BercoMesh
+            berco={berco}
+            fator={fator}
+            vaoW={w}
+            vaoD={d - 2 * t}
+            alto={h - 0.1 * t}
+            piso={t}
+            t={t}
+            showEdges={showEdges}
+          />
+        )}
       </group>
     </group>
   );
@@ -1340,6 +1508,8 @@ function geometriaDoColarinho(props: BoxMeshProps): {
 function ColarinhoMesh({
   geometria,
   placa,
+  berco,
+  semTampa,
   heightMm,
   abertura,
   material,
@@ -1348,6 +1518,8 @@ function ColarinhoMesh({
 }: {
   geometria: ReturnType<typeof geometriaDoColarinho>;
   placa: PlacaNaCena | null;
+  berco: CradleScene | null;
+  semTampa: boolean;
   heightMm: number;
   abertura: number;
   material: ReactNode;
@@ -1449,17 +1621,17 @@ function ColarinhoMesh({
       {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, (colarD - t) / 2, "colar-frente", c)}
       {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, -(colarD - t) / 2, "colar-tras", c)}
 
-      {placa && (
-        <PlacaMesh
-          placa={placa}
-          fator={fator}
-          vaoW={vaoW}
-          vaoD={vaoD}
-          piso={2 * t}
-          t={t}
-          showEdges={showEdges}
-        />
-      )}
+      <DentroDaCaixa
+        placa={placa}
+        berco={berco}
+        alto={tampaFechada + hl - 3.1 * t}
+        fator={fator}
+        vaoW={vaoW}
+        vaoD={vaoD}
+        piso={2 * t}
+        t={t}
+        showEdges={showEdges}
+      />
 
       {/*
        * ── Tampa: teto e quatro saias, mesma seção da base ─────────────
@@ -1467,7 +1639,7 @@ function ColarinhoMesh({
        * Num grupo próprio, ancorado na BORDA DE BAIXO da tampa: o
        * deslocamento animado é uma transformação só.
        */}
-      <group ref={tampaRef} position={[0, tampaFechada + subidaMaxima * abertura, 0]}>
+      <group ref={tampaRef} visible={!semTampa} position={[0, tampaFechada + subidaMaxima * abertura, 0]}>
         {painel(caixaW, t, caixaD, 0, hl - t / 2, 0, "tampa-topo")}
         {painel(t, hl - t, caixaD, -(caixaW - t) / 2, (hl - t) / 2, 0, "tampa-esq")}
         {painel(t, hl - t, caixaD, (caixaW - t) / 2, (hl - t) / 2, 0, "tampa-dir")}
@@ -1488,6 +1660,8 @@ function ColarinhoMesh({
 function ColarinhoRedondoMesh({
   geometria,
   placa,
+  berco,
+  semTampa,
   diametroMenorMm,
   heightMm,
   abertura,
@@ -1498,6 +1672,8 @@ function ColarinhoRedondoMesh({
 }: {
   geometria: ReturnType<typeof geometriaDoColarinho>;
   placa: PlacaNaCena | null;
+  berco: CradleScene | null;
+  semTampa: boolean;
   /** Null na redonda. */
   diametroMenorMm: number | null;
   heightMm: number;
@@ -1588,6 +1764,7 @@ function ColarinhoRedondoMesh({
 
         <mesh
           ref={tampaRef}
+          visible={!semTampa}
           position={[0, tampaFechada + subidaMaxima * abertura, 0]}
           castShadow
           receiveShadow
@@ -1599,18 +1776,18 @@ function ColarinhoRedondoMesh({
       </group>
 
       {/* Fora do grupo achatado: a placa já tem os dois diâmetros. */}
-      {placa && (
-        <PlacaMesh
-          placa={placa}
-          fator={fator}
-          vaoW={2 * rVao}
-          vaoD={2 * rVao * achatamento}
-          piso={2 * t}
-          t={t}
-          redonda
-          showEdges={showEdges}
-        />
-      )}
+      <DentroDaCaixa
+        placa={placa}
+        berco={berco}
+        alto={tampaFechada + hl - 3.1 * t}
+        fator={fator}
+        vaoW={2 * rVao}
+        vaoD={2 * rVao * achatamento}
+        piso={2 * t}
+        t={t}
+        redonda
+        showEdges={showEdges}
+      />
     </group>
   );
 }
@@ -1701,6 +1878,7 @@ function CaixaEnvioMesh({
   abertura,
   material,
   showEdges,
+  berco,
 }: {
   widthMm: number;
   heightMm: number;
@@ -1709,6 +1887,7 @@ function CaixaEnvioMesh({
   abertura: number;
   material: ReactNode;
   showEdges: boolean;
+  berco: CradleScene | null;
 }) {
   /*
    * Normaliza pela pose TOTALMENTE ABERTA, nunca pela atual — se o fator
@@ -1814,6 +1993,20 @@ function CaixaEnvioMesh({
       {painel([larguraFrente, h, t], [0, h / 2, (d - t) / 2], "parede-frente")}
       {painel([larguraFrente, h, t], [0, h / 2, -(d - t) / 2], "parede-tras")}
 
+      {berco && (
+        <BercoMesh
+          berco={berco}
+          fator={fator}
+          vaoW={w - 2 * t}
+          vaoD={d - 2 * t}
+          // As abas de cima, fechadas, descem meia espessura abaixo do vinco.
+          alto={h - 2.6 * t}
+          piso={2 * t}
+          t={t}
+          showEdges={showEdges}
+        />
+      )}
+
       {/*
         ── As quatro abas de cima ────────────────────────────────────────────
         As laterais dobram primeiro e ficam por baixo (vinco em h); as de
@@ -1899,6 +2092,8 @@ function TuboMesh({
   espessuraMm,
   tampaMm,
   placa,
+  berco,
+  semTampa,
   abertura,
   colorHex,
   textureUrl,
@@ -1911,6 +2106,8 @@ function TuboMesh({
   espessuraMm: number;
   tampaMm: { widthMm: number; heightMm: number } | null;
   placa: PlacaNaCena | null;
+  berco: CradleScene | null;
+  semTampa: boolean;
   abertura: number;
   colorHex: string;
   textureUrl?: string | null;
@@ -2004,7 +2201,13 @@ function TuboMesh({
         </mesh>
 
         {tampa && (
-          <mesh ref={tampaRef} position={[0, tampa.y, 0]} castShadow receiveShadow>
+          <mesh
+            ref={tampaRef}
+            visible={!semTampa}
+            position={[0, tampa.y, 0]}
+            castShadow
+            receiveShadow
+          >
             <latheGeometry args={[tampa.perfil, TUBO_SEGMENTOS]} />
             {material}
             {showEdges && <Vincos threshold={30} />}
@@ -2013,18 +2216,18 @@ function TuboMesh({
       </group>
 
       {/* Fora do grupo achatado: a placa já tem os dois diâmetros. */}
-      {placa && (
-        <PlacaMesh
-          placa={placa}
-          fator={fator}
-          vaoW={2 * raio}
-          vaoD={2 * raio * achatamento}
-          piso={t}
-          t={t}
-          redonda
-          showEdges={showEdges}
-        />
-      )}
+      <DentroDaCaixa
+        placa={placa}
+        berco={berco}
+        alto={altura - 2.1 * t}
+        fator={fator}
+        vaoW={2 * raio}
+        vaoD={2 * raio * achatamento}
+        piso={t}
+        t={t}
+        redonda
+        showEdges={showEdges}
+      />
     </group>
   );
 }
@@ -2068,6 +2271,8 @@ function Embalagem({
   lidHeightMm = null,
   collarColorHex = null,
   plateColorHex = null,
+  cradle = null,
+  openView = false,
   collarHeightMm = null,
   neckHeightMm = null,
   sheetParams = null,
@@ -2093,6 +2298,7 @@ function Embalagem({
   const tampaTras = useRef<THREE.Mesh>(null);
 
   const placaRef = useRef<THREE.Mesh>(null);
+  const bercoRef = useRef<THREE.Group>(null);
 
   /**
    * Alvo da animação: valor comum de render, capturado por closure no useFrame.
@@ -2226,6 +2432,9 @@ function Embalagem({
     set(frente, larguraInterna, h, t, 0, h / 2, (d - t) / 2);
     set(tras, larguraInterna, h, t, 0, h / 2, -(d - t) / 2);
 
+    // O berço é montado no tamanho final e acompanha a caixa enquanto ela cresce.
+    bercoRef.current?.scale.set(w / alvo.x, h / alvo.y, d / alvo.z);
+
     // Placa de elevação: deitada no fundo (ver PlacaMesh, a das outras famílias).
     if (placa) {
       const fatorDaPlaca = alvo.x / Math.max(widthMm, 1);
@@ -2310,6 +2519,8 @@ function Embalagem({
         })}
         diametroMenorMm={oval ? depthMm : null}
         placa={placa}
+        berco={cradle}
+        semTampa={openView}
         heightMm={heightMm}
         abertura={abertura}
         colorHex={colorHex}
@@ -2336,6 +2547,8 @@ function Embalagem({
           neckHeightMm,
         })}
         placa={placa}
+        berco={cradle}
+        semTampa={openView}
         heightMm={heightMm}
         abertura={abertura}
         material={material}
@@ -2358,6 +2571,8 @@ function Embalagem({
         material={material}
         showEdges={showEdges}
         fundoFechado={boxModel === "drawer"}
+        berco={cradle}
+        semTampa={openView}
       />
     );
   }
@@ -2368,6 +2583,7 @@ function Embalagem({
         boxModel={boxModel}
         sheetParams={sheetParams}
         placa={placa}
+        berco={cradle}
         widthMm={widthMm}
         heightMm={heightMm}
         depthMm={depthMm}
@@ -2394,6 +2610,7 @@ function Embalagem({
         abertura={abertura}
         material={material}
         showEdges={showEdges}
+        berco={cradle}
       />
     );
   }
@@ -2407,6 +2624,8 @@ function Embalagem({
         espessuraMm={thicknessMm ?? 0}
         tampaMm={tampaMm}
         placa={placa}
+        berco={cradle}
+        semTampa={openView}
         abertura={abertura}
         colorHex={colorHex}
         textureUrl={textureUrl}
@@ -2415,13 +2634,17 @@ function Embalagem({
     );
   }
 
+  // A mesma parede do useFrame, no tamanho final.
+  const parede = Math.min(espessura, alvo.x / 2.5, alvo.y / 2.5, alvo.z / 2.5);
+  const daPlaca = placa ? parede : 0;
+
   return (
     <group ref={grupo}>
       {/* Fundo: presente em tudo, menos na luva (tubo aberto nas duas pontas). */}
       {!aberturas.fundo && <Painel refObj={fundo} material={material} showEdges={showEdges} />}
 
       {/* Tampa: ausente na bandeja e no RSC — é a "caixa sem tampa". */}
-      {!aberturas.topo && <Painel refObj={tampa} material={material} showEdges={showEdges} />}
+      {!aberturas.topo && !openView && <Painel refObj={tampa} material={material} showEdges={showEdges} />}
 
       <Painel refObj={esquerda} material={material} showEdges={showEdges} />
       <Painel refObj={direita} material={material} showEdges={showEdges} />
@@ -2438,8 +2661,23 @@ function Embalagem({
         </CorDaPeca>
       )}
 
+      {cradle && (
+        <group ref={bercoRef}>
+          <BercoMesh
+            berco={cradle}
+            fator={mmPorUnidade}
+            vaoW={alvo.x - 2 * parede}
+            vaoD={alvo.z - 2 * parede}
+            alto={alvo.y - 2.1 * parede - daPlaca}
+            piso={parede + daPlaca}
+            t={parede}
+            showEdges={showEdges}
+          />
+        </group>
+      )}
+
       {/* Tampa telescópica, flutuando acima da base (vista explodida). */}
-      {temTampa && (
+      {temTampa && !openView && (
         <>
           <Painel refObj={tampaTopo} material={material} showEdges={showEdges} />
           <Painel refObj={tampaEsq} material={material} showEdges={showEdges} />

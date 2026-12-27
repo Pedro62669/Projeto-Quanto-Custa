@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
+import { cradleScene, type CradleScene } from "@/lib/cradle-layout";
 import dynamic from "next/dynamic";
 import { useShallow } from "zustand/react/shallow";
 import Link from "next/link";
@@ -94,6 +95,11 @@ export default function CalculadoraPage() {
     return s.materials.find((m) => m.id === id)?.color_hex ?? null;
   });
 
+  // Lido como texto pelo mesmo motivo das cores: o desenho do berço é refeito a
+  // cada mudança do formulário, e a cena só deve redesenhar quando ele muda.
+  const bercoEmTexto = useQuoteStore((s) => JSON.stringify(cradleScene(s.spec, s.materials)));
+  const berco = useMemo(() => JSON.parse(bercoEmTexto) as CradleScene | null, [bercoEmTexto]);
+
   const hasResult = useQuoteStore((s) => s.preview !== null || s.confirmed !== null);
 
   // No modelo livre não há geometria a renderizar — e não montar o <BoxViewer />
@@ -173,6 +179,7 @@ export default function CalculadoraPage() {
             materialLabel={material?.name}
             collarColorHex={corDoColarinho}
             plateColorHex={corDaPlaca}
+            cradle={berco}
           />
         )}
       </section>

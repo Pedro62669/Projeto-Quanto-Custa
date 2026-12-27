@@ -7,7 +7,12 @@
  */
 
 import { boxInterior, CRADLE_CLEARANCE_MM, isCylindrical } from "@/lib/pricing/engine";
-import type { CradleLayout, CradleNiche, QuoteSpecification } from "@/lib/pricing/types";
+import type {
+  CradleLayout,
+  CradleNiche,
+  Material,
+  QuoteSpecification,
+} from "@/lib/pricing/types";
 
 export const MAX_NICHES = 30;
 
@@ -283,4 +288,52 @@ export function freeSpot(
       );
     }) ?? { x_mm: 0, y_mm: 0 }
   );
+}
+
+/** O berço pronto para o 3D: tudo em milímetros, a partir do centro da base. */
+export interface CradleScene {
+  widthMm: number;
+  depthMm: number;
+  heightMm: number;
+  round: boolean;
+  /** Papelão e papel têm uma caixinha sob cada recorte; a espuma é vazada. */
+  pockets: boolean;
+  colorHex: string | null;
+  cuts: { shape: CradleNiche["shape"]; x: number; y: number; w: number; d: number }[];
+}
+
+/**
+ * O que o 3D desenha do berço; null quando não há recorte para mostrar.
+ *
+ * Recorte que sai da base ou cai em cima de outro fica de fora: não há furo
+ * assim numa chapa, e o editor já diz o que está errado.
+ */
+export function cradleScene(spec: QuoteSpecification, materials: Material[]): CradleScene | null {
+  const layout = spec.cradle_layout;
+  const linha = spec.components?.find((c) => c.role === "cradle");
+  const tipo = spec.cradle_type;
+
+  if (!layout || !linha || !tipo || tipo === "divider_grid") return null;
+
+  const espessura = materials.find((m) => m.id === spec.material_id)?.thickness_mm ?? 0;
+  const base = cradleBase(spec, espessura);
+  const cabem: CradleNiche[] = [];
+
+  for (const n of layout.niches) {
+    if (folgaDaBorda(n, base) >= -EPS && cabem.every((o) => espacoEntre(n, o) >= -EPS)) {
+      cabem.push(n);
+    }
+  }
+
+  if (cabem.length === 0) return null;
+
+  return {
+    widthMm: base.width,
+    depthMm: base.depth,
+    heightMm: base.height,
+    round: base.round,
+    pockets: tipo !== "foam",
+    colorHex: materials.find((m) => m.id === linha.material_id)?.color_hex ?? null,
+    cuts: cabem.map((n) => ({ shape: n.shape, x: n.x_mm, y: n.y_mm, ...cutSize(n) })),
+  };
 }
