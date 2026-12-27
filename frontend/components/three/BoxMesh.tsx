@@ -14,6 +14,7 @@ import { Edges, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import type { BoxModel, SheetParams } from "@/lib/pricing/types";
 import { neckHeight } from "@/lib/pricing/collar-box";
+import { plateMeasures } from "@/lib/pricing/elevation-plate";
 import { foldableMeasures } from "@/lib/pricing/foldable-box";
 import { magnetCover } from "@/lib/pricing/magnet-box";
 import { isOval } from "@/lib/pricing/round-box";
@@ -26,6 +27,7 @@ import {
   isCollar,
   isNeck,
   suggestedMagnets,
+  usesSheetPieces,
   type CollarLayout,
   type LidDimensions,
 } from "@/lib/pricing/engine";
@@ -128,6 +130,9 @@ export interface BoxMeshProps extends BoxDimensions {
    * próprio (o forro de veludo, de camurça). Ausente, ele sai na cor da caixa.
    */
   collarColorHex?: string | null;
+
+  /** Cor da placa de elevação. Ausente, ela sai na cor da caixa. */
+  plateColorHex?: string | null;
 
   /** Altura total do colarinho (mm), na caixa com colarinho; null = até o teto. */
   collarHeightMm?: number | null;
@@ -751,6 +756,69 @@ const Painel = ({
   </mesh>
 );
 
+/** A placa de elevação pronta para desenhar. */
+interface PlacaNaCena {
+  larguraMm: number;
+  profundidadeMm: number;
+  corHex: string;
+}
+
+/** Folga entre a placa e as paredes, em espessuras de parede. */
+const FOLGA_DA_PLACA = 0.3;
+
+/** Tamanho da placa num eixo, sem atravessar a parede (que é desenhada mais grossa que a real). */
+function ladoDaPlaca(mm: number, fator: number, vao: number, t: number): number {
+  return Math.max(Math.min(mm * fator, vao - 2 * FOLGA_DA_PLACA * t), 0.001);
+}
+
+/**
+ * A placa de elevação, deitada no fundo da caixa.
+ *
+ * Os documentos dão largura e profundidade, e nenhuma altura: por isso ela
+ * apoia no fundo, em vez de flutuar numa altura inventada. Nas redondas o
+ * retângulo cobrado é o que se corta; o que vai na caixa é o disco dele.
+ */
+function PlacaMesh({
+  placa,
+  fator,
+  vaoW,
+  vaoD,
+  piso,
+  t,
+  z = 0,
+  redonda = false,
+  showEdges,
+}: {
+  placa: PlacaNaCena;
+  fator: number;
+  /** O espaço livre dentro da caixa, em unidades de cena. */
+  vaoW: number;
+  vaoD: number;
+  /** A face de cima do fundo. */
+  piso: number;
+  t: number;
+  z?: number;
+  redonda?: boolean;
+  showEdges: boolean;
+}) {
+  const w = ladoDaPlaca(placa.larguraMm, fator, vaoW, t);
+  const d = ladoDaPlaca(placa.profundidadeMm, fator, vaoD, t);
+
+  return (
+    <CorDaPeca value={placa.corHex}>
+      <mesh scale={[w, t, d]} position={[0, piso + t / 2, z]} castShadow receiveShadow>
+        {redonda ? (
+          <cylinderGeometry args={[0.5, 0.5, 1, TUBO_SEGMENTOS]} />
+        ) : (
+          <boxGeometry args={[1, 1, 1]} />
+        )}
+        <FlatMaterial colorHex={placa.corHex} />
+        {showEdges && <Vincos threshold={redonda ? 30 : undefined} />}
+      </mesh>
+    </CorDaPeca>
+  );
+}
+
 /**
  * Caixa livro: capa de painéis articulados + berço colado na contracapa.
  *
@@ -770,6 +838,7 @@ function LivroMesh({
   depthMm,
   espessuraMm,
   sheetParams,
+  placa,
   abertura,
   material,
   showEdges,
@@ -780,6 +849,7 @@ function LivroMesh({
   depthMm: number;
   espessuraMm: number;
   sheetParams?: SheetParams | null;
+  placa: PlacaNaCena | null;
   abertura: number;
   material: ReactNode;
   showEdges: boolean;
@@ -1059,6 +1129,20 @@ function LivroMesh({
           );
         })}
 
+      {/* Na dobrável o fundo é a contracapa, e a placa entra entre as abas. */}
+      {placa && (
+        <PlacaMesh
+          placa={placa}
+          fator={fator}
+          vaoW={bercoW - 2 * t}
+          vaoD={l.abaDaLateral > 0 ? bercoD - 3.1 * t : bercoD - 2 * t}
+          piso={l.abaDaLateral > 0 ? t / 2 : 1.5 * t}
+          t={t}
+          z={l.abaDaLateral > 0 ? -0.55 * t : 0}
+          showEdges={showEdges}
+        />
+      )}
+
       {/* ── Berço: bandeja de quatro paredes colada sobre a contracapa ─── */}
       {l.abaDaLateral === 0 && (
       <group position={[0, t / 2, 0]}>
@@ -1255,6 +1339,7 @@ function geometriaDoColarinho(props: BoxMeshProps): {
  */
 function ColarinhoMesh({
   geometria,
+  placa,
   heightMm,
   abertura,
   material,
@@ -1262,6 +1347,7 @@ function ColarinhoMesh({
   showEdges,
 }: {
   geometria: ReturnType<typeof geometriaDoColarinho>;
+  placa: PlacaNaCena | null;
   heightMm: number;
   abertura: number;
   material: ReactNode;
@@ -1363,6 +1449,18 @@ function ColarinhoMesh({
       {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, (colarD - t) / 2, "colar-frente", c)}
       {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, -(colarD - t) / 2, "colar-tras", c)}
 
+      {placa && (
+        <PlacaMesh
+          placa={placa}
+          fator={fator}
+          vaoW={vaoW}
+          vaoD={vaoD}
+          piso={2 * t}
+          t={t}
+          showEdges={showEdges}
+        />
+      )}
+
       {/*
        * ── Tampa: teto e quatro saias, mesma seção da base ─────────────
        *
@@ -1389,6 +1487,7 @@ function ColarinhoMesh({
  */
 function ColarinhoRedondoMesh({
   geometria,
+  placa,
   diametroMenorMm,
   heightMm,
   abertura,
@@ -1398,6 +1497,7 @@ function ColarinhoRedondoMesh({
   showEdges,
 }: {
   geometria: ReturnType<typeof geometriaDoColarinho>;
+  placa: PlacaNaCena | null;
   /** Null na redonda. */
   diametroMenorMm: number | null;
   heightMm: number;
@@ -1472,29 +1572,45 @@ function ColarinhoRedondoMesh({
   });
 
   return (
-    <group scale={[1, 1, achatamento]}>
-      <mesh castShadow receiveShadow>
-        <latheGeometry args={[perfilCopo(rCaixa, rCaixa + t, hb, t), TUBO_SEGMENTOS]} />
-        {material}
-        {showEdges && <Vincos threshold={30} />}
-      </mesh>
+    <group>
+      <group scale={[1, 1, achatamento]}>
+        <mesh castShadow receiveShadow>
+          <latheGeometry args={[perfilCopo(rCaixa, rCaixa + t, hb, t), TUBO_SEGMENTOS]} />
+          {material}
+          {showEdges && <Vincos threshold={30} />}
+        </mesh>
 
-      <mesh position={[0, t, 0]} castShadow receiveShadow>
-        <latheGeometry args={[perfilCopo(rVao, rColar, hc, t), TUBO_SEGMENTOS]} />
-        {materialDoColarinho}
-        {showEdges && <Vincos threshold={30} />}
-      </mesh>
+        <mesh position={[0, t, 0]} castShadow receiveShadow>
+          <latheGeometry args={[perfilCopo(rVao, rColar, hc, t), TUBO_SEGMENTOS]} />
+          {materialDoColarinho}
+          {showEdges && <Vincos threshold={30} />}
+        </mesh>
 
-      <mesh
-        ref={tampaRef}
-        position={[0, tampaFechada + subidaMaxima * abertura, 0]}
-        castShadow
-        receiveShadow
-      >
-        <latheGeometry args={[perfilTampa(rCaixa, rCaixa + t, hl, t), TUBO_SEGMENTOS]} />
-        {material}
-        {showEdges && <Vincos threshold={30} />}
-      </mesh>
+        <mesh
+          ref={tampaRef}
+          position={[0, tampaFechada + subidaMaxima * abertura, 0]}
+          castShadow
+          receiveShadow
+        >
+          <latheGeometry args={[perfilTampa(rCaixa, rCaixa + t, hl, t), TUBO_SEGMENTOS]} />
+          {material}
+          {showEdges && <Vincos threshold={30} />}
+        </mesh>
+      </group>
+
+      {/* Fora do grupo achatado: a placa já tem os dois diâmetros. */}
+      {placa && (
+        <PlacaMesh
+          placa={placa}
+          fator={fator}
+          vaoW={2 * rVao}
+          vaoD={2 * rVao * achatamento}
+          piso={2 * t}
+          t={t}
+          redonda
+          showEdges={showEdges}
+        />
+      )}
     </group>
   );
 }
@@ -1782,6 +1898,7 @@ function TuboMesh({
   alturaMm,
   espessuraMm,
   tampaMm,
+  placa,
   abertura,
   colorHex,
   textureUrl,
@@ -1793,6 +1910,7 @@ function TuboMesh({
   alturaMm: number;
   espessuraMm: number;
   tampaMm: { widthMm: number; heightMm: number } | null;
+  placa: PlacaNaCena | null;
   abertura: number;
   colorHex: string;
   textureUrl?: string | null;
@@ -1877,19 +1995,35 @@ function TuboMesh({
   });
 
   return (
-    <group scale={[1, 1, achatamento]}>
-      <mesh castShadow receiveShadow>
-        <latheGeometry args={[corpo, TUBO_SEGMENTOS]} />
-        {material}
-        {showEdges && <Vincos threshold={30} />}
-      </mesh>
-
-      {tampa && (
-        <mesh ref={tampaRef} position={[0, tampa.y, 0]} castShadow receiveShadow>
-          <latheGeometry args={[tampa.perfil, TUBO_SEGMENTOS]} />
+    <group>
+      <group scale={[1, 1, achatamento]}>
+        <mesh castShadow receiveShadow>
+          <latheGeometry args={[corpo, TUBO_SEGMENTOS]} />
           {material}
           {showEdges && <Vincos threshold={30} />}
         </mesh>
+
+        {tampa && (
+          <mesh ref={tampaRef} position={[0, tampa.y, 0]} castShadow receiveShadow>
+            <latheGeometry args={[tampa.perfil, TUBO_SEGMENTOS]} />
+            {material}
+            {showEdges && <Vincos threshold={30} />}
+          </mesh>
+        )}
+      </group>
+
+      {/* Fora do grupo achatado: a placa já tem os dois diâmetros. */}
+      {placa && (
+        <PlacaMesh
+          placa={placa}
+          fator={fator}
+          vaoW={2 * raio}
+          vaoD={2 * raio * achatamento}
+          piso={t}
+          t={t}
+          redonda
+          showEdges={showEdges}
+        />
       )}
     </group>
   );
@@ -1933,6 +2067,7 @@ function Embalagem({
   lidDepthMm = null,
   lidHeightMm = null,
   collarColorHex = null,
+  plateColorHex = null,
   collarHeightMm = null,
   neckHeightMm = null,
   sheetParams = null,
@@ -1956,6 +2091,8 @@ function Embalagem({
   const tampaDir = useRef<THREE.Mesh>(null);
   const tampaFrente = useRef<THREE.Mesh>(null);
   const tampaTras = useRef<THREE.Mesh>(null);
+
+  const placaRef = useRef<THREE.Mesh>(null);
 
   /**
    * Alvo da animação: valor comum de render, capturado por closure no useFrame.
@@ -2004,6 +2141,20 @@ function Embalagem({
   );
   const temTampa = tampaMm !== null;
 
+  // As medidas da placa são as que o preço usou. Uma redução que o motor recusa
+  // não pode derrubar a cena: a placa só não aparece.
+  const medidasDaPlaca = usesSheetPieces(boxModel)
+    ? plateMeasures(widthMm, profundidadeEfetiva, sheetParams)
+    : null;
+  const placa: PlacaNaCena | null =
+    medidasDaPlaca && medidasDaPlaca.length > 0 && medidasDaPlaca.width > 0
+      ? {
+          larguraMm: medidasDaPlaca.length,
+          profundidadeMm: medidasDaPlaca.width,
+          corHex: plateColorHex ?? colorHex,
+        }
+      : null;
+
   // Espessura real do material convertida para a escala da cena, com piso
   // visual para que materiais finos ainda apareçam como parede.
   const espessura = Math.max((thicknessMm ?? 0) * mmPorUnidade, MIN_WALL_UNITS);
@@ -2022,7 +2173,7 @@ function Embalagem({
   const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
     invalidate();
-  }, [alvo.x, alvo.y, alvo.z, invalidate]);
+  }, [alvo.x, alvo.y, alvo.z, placa?.larguraMm, placa?.profundidadeMm, invalidate]);
 
   useFrame((state, delta) => {
     if (!grupo.current) return;
@@ -2074,6 +2225,21 @@ function Embalagem({
     // Frente e trás: encaixam ENTRE as laterais.
     set(frente, larguraInterna, h, t, 0, h / 2, (d - t) / 2);
     set(tras, larguraInterna, h, t, 0, h / 2, -(d - t) / 2);
+
+    // Placa de elevação: deitada no fundo (ver PlacaMesh, a das outras famílias).
+    if (placa) {
+      const fatorDaPlaca = alvo.x / Math.max(widthMm, 1);
+
+      set(
+        placaRef,
+        ladoDaPlaca(placa.larguraMm, fatorDaPlaca, w - 2 * t, t),
+        t,
+        ladoDaPlaca(placa.profundidadeMm, fatorDaPlaca, d - 2 * t, t),
+        0,
+        1.5 * t,
+        0,
+      );
+    }
 
     // ── Tampa telescópica ────────────────────────────────────────────────
     if (!temTampa || !tampaMm) return;
@@ -2143,6 +2309,7 @@ function Embalagem({
           neckHeightMm,
         })}
         diametroMenorMm={oval ? depthMm : null}
+        placa={placa}
         heightMm={heightMm}
         abertura={abertura}
         colorHex={colorHex}
@@ -2168,6 +2335,7 @@ function Embalagem({
           collarHeightMm,
           neckHeightMm,
         })}
+        placa={placa}
         heightMm={heightMm}
         abertura={abertura}
         material={material}
@@ -2199,6 +2367,7 @@ function Embalagem({
       <LivroMesh
         boxModel={boxModel}
         sheetParams={sheetParams}
+        placa={placa}
         widthMm={widthMm}
         heightMm={heightMm}
         depthMm={depthMm}
@@ -2237,6 +2406,7 @@ function Embalagem({
         alturaMm={heightMm}
         espessuraMm={thicknessMm ?? 0}
         tampaMm={tampaMm}
+        placa={placa}
         abertura={abertura}
         colorHex={colorHex}
         textureUrl={textureUrl}
@@ -2257,6 +2427,16 @@ function Embalagem({
       <Painel refObj={direita} material={material} showEdges={showEdges} />
       <Painel refObj={frente} material={material} showEdges={showEdges} />
       <Painel refObj={tras} material={material} showEdges={showEdges} />
+
+      {placa && (
+        <CorDaPeca value={placa.corHex}>
+          <Painel
+            refObj={placaRef}
+            material={<FlatMaterial colorHex={placa.corHex} />}
+            showEdges={showEdges}
+          />
+        </CorDaPeca>
+      )}
 
       {/* Tampa telescópica, flutuando acima da base (vista explodida). */}
       {temTampa && (

@@ -236,6 +236,16 @@ export function useReabrirOrcamento(pronto: boolean): Reabertura | null {
           cradle_rows: q.specification.cradle_rows,
           cradle_columns: q.specification.cradle_columns,
           cradle_height_ratio: q.specification.cradle_height_ratio,
+          cradle_layout: q.specification.cradle_layout
+            ? {
+                ...q.specification.cradle_layout,
+                // A API troca texto vazio por null.
+                niches: (q.specification.cradle_layout.niches ?? []).map((n) => ({
+                  ...n,
+                  name: n.name ?? "",
+                })),
+              }
+            : null,
 
           /*
            * A lista volta como IDENTIDADE. Os custos que o motor consome são

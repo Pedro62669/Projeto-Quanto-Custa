@@ -79,7 +79,7 @@ final class PricingEngine
      * sempre recebeu. Cadastrar um lote muda o preço da caixa sem mudar uma
      * linha do cálculo, e é essa fronteira que mantém a paridade possível.
      */
-    public const VERSION = '1.14.0';
+    public const VERSION = '1.15.0';
 
     private const MINUTES_PER_HOUR = 60.0;
 
@@ -197,6 +197,12 @@ final class PricingEngine
                     $input->widthMm, $input->heightMm, $input->depthMm, $lid, $input->sheetParams,
                 );
             }
+
+            $redonda = $input->boxModel->isCylindrical() && ! RoundBoxPieces::isOval($input->sheetParams);
+
+            array_push($pecas, ...ElevationPlatePieces::pieces(
+                $input->widthMm, $redonda ? $input->widthMm : $input->depthMm, $input->sheetParams,
+            ));
 
             $consumo = $this->sheetConsumption($input, $pecas);
 

@@ -23,6 +23,10 @@ type Parametros = Required<
     | "fold_closure_mm"
     | "fold_front_mm"
     | "fold_flap_mm"
+    | "plate_length_mm"
+    | "plate_width_mm"
+    | "plate_reduction_mm"
+    | "plate_wrap_margin_mm"
   >
 >;
 
@@ -126,6 +130,8 @@ export const SHEET_PIECE_KEYS: SheetPieceKey[] = [
   "lid_wall_lining",
   "lid_wall_wrap",
   "lid_disc_wrap",
+  "plate_board",
+  "plate_wrap",
 ];
 
 /** Os parâmetros com os padrões no lugar do que faltou. */

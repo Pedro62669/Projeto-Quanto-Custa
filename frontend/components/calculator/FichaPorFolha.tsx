@@ -261,6 +261,13 @@ export function FichaPorFolha() {
         </div>
       )}
 
+      {linhas.some((l) => l.group === "plate") && (
+        <div className="space-y-3 rounded-lg border p-3">
+          <h3 className="text-xs font-semibold">Placa de elevação</h3>
+          {lista("plate")}
+        </div>
+      )}
+
       <Accordion type="single" collapsible>
         <AccordionItem value="margens" className="border-b-0">
           <AccordionTrigger className="py-2 text-sm">Margens (mm)</AccordionTrigger>

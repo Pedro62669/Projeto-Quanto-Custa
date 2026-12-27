@@ -8,6 +8,7 @@ use App\Enums\BoxModel;
 use App\Enums\ComponentRole;
 use App\Enums\CradleType;
 use App\Services\Pricing\CollarBoxPieces;
+use App\Services\Pricing\ElevationPlatePieces;
 use App\Services\Pricing\FoldableBoxPieces;
 use App\Services\Pricing\LiftOffLidPieces;
 use App\Services\Pricing\MagnetBoxPieces;
@@ -80,6 +81,7 @@ class SimulateQuoteRequest extends FormRequest
                 ...array_keys(MagnetBoxPieces::DEFAULTS), ...MagnetBoxPieces::OPTIONAL,
                 ...array_keys(RoundBoxPieces::DEFAULTS),
                 ...array_keys(FoldableBoxPieces::DEFAULTS), ...FoldableBoxPieces::OPTIONAL,
+                ...ElevationPlatePieces::PARAMS,
             ])],
             'sheet_params.base_cut' => ['nullable', 'integer', 'in:1,2'],
             'sheet_params.lid_cut' => ['nullable', 'integer', 'in:1,2'],
@@ -136,6 +138,12 @@ class SimulateQuoteRequest extends FormRequest
             ...collect(array_keys(FoldableBoxPieces::DEFAULTS))->reject(fn (string $c): bool => $c === 'fold_side')
                 ->mapWithKeys(fn (string $c): array => ["sheet_params.{$c}" => ['nullable', 'numeric', 'min:0', 'max:200']])->all(),
 
+            // Placa de elevação: medidas (K4 e K5), ou redução (K6), e virada.
+            'sheet_params.plate_length_mm' => ['nullable', 'numeric', 'min:0', 'max:3000'],
+            'sheet_params.plate_width_mm' => ['nullable', 'numeric', 'min:0', 'max:3000'],
+            'sheet_params.plate_reduction_mm' => ['nullable', 'numeric', 'min:0', 'max:3000'],
+            'sheet_params.plate_wrap_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+
             // A tira lateral em até 3 partes; em cada uma, quantas vezes entram o
             // comprimento, a largura e a virada (0 a 2, como no documento).
             ...collect(['base_side_parts', 'lid_side_parts'])->flatMap(fn (string $campo): array => [
@@ -145,7 +153,7 @@ class SimulateQuoteRequest extends FormRequest
                 "sheet_params.{$campo}.*.width" => ['required', 'integer', 'between:0,2'],
                 "sheet_params.{$campo}.*.margin" => ['required', 'integer', 'between:0,2'],
             ])->all(),
-            'sheet_params.materials' => ['nullable', 'array:'.implode(',', [...LiftOffLidPieces::KEYS, ...CollarBoxPieces::KEYS, ...MagnetBoxPieces::KEYS, ...RoundBoxPieces::KEYS, ...FoldableBoxPieces::KEYS])],
+            'sheet_params.materials' => ['nullable', 'array:'.implode(',', [...LiftOffLidPieces::KEYS, ...CollarBoxPieces::KEYS, ...MagnetBoxPieces::KEYS, ...RoundBoxPieces::KEYS, ...FoldableBoxPieces::KEYS, ...ElevationPlatePieces::KEYS])],
             // Null = a pessoa tirou a peça da caixa.
             'sheet_params.materials.*' => [
                 'nullable', 'integer',
@@ -184,6 +192,28 @@ class SimulateQuoteRequest extends FormRequest
             // Fração da altura interna. Abaixo de 10% o berço não segura nada;
             // acima de 100% ele não cabe na caixa.
             'cradle_height_ratio' => ['nullable', 'numeric', 'min:0.1', 'max:1'],
+
+            /*
+             * O desenho do berço. Aqui só se confere que são medidas possíveis:
+             * recorte fora da base ou sobreposto é aviso na tela, e não recusa,
+             * para um desenho pela metade não travar o orçamento.
+             */
+            'cradle_layout' => ['nullable', 'array:width_mm,depth_mm,margin_mm,spacing_mm,auto,niches'],
+            'cradle_layout.width_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
+            'cradle_layout.depth_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
+            'cradle_layout.margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+            'cradle_layout.spacing_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+            'cradle_layout.auto' => ['nullable', 'boolean'],
+            'cradle_layout.niches' => ['nullable', 'list', 'max:30'],
+            'cradle_layout.niches.*' => ['array:id,name,shape,width_mm,depth_mm,clearance_mm,x_mm,y_mm'],
+            'cradle_layout.niches.*.id' => ['required', 'string', 'max:40'],
+            'cradle_layout.niches.*.name' => ['nullable', 'string', 'max:80'],
+            'cradle_layout.niches.*.shape' => ['required', 'in:rect,circle'],
+            'cradle_layout.niches.*.width_mm' => ['required', 'numeric', 'min:1', 'max:3000'],
+            'cradle_layout.niches.*.depth_mm' => ['required', 'numeric', 'min:1', 'max:3000'],
+            'cradle_layout.niches.*.clearance_mm' => ['required', 'numeric', 'min:0', 'max:200'],
+            'cradle_layout.niches.*.x_mm' => ['required', 'numeric', 'between:-3000,3000'],
+            'cradle_layout.niches.*.y_mm' => ['required', 'numeric', 'between:-3000,3000'],
 
             /*
              * Peças medidas à mão — modelo livre.

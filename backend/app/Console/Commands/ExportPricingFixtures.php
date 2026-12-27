@@ -334,7 +334,24 @@ class ExportPricingFixtures extends Command
             ...$o,
         ]);
 
+        $placa = array_fill_keys(['plate_board'], $papelao) + ['plate_wrap' => $papel];
+
         $scenarios = [
+            /* Placa de elevação, em modelos com e sem tampa. */
+            'placa-medida' => $solta([
+                'sheetParams' => ['plate_length_mm' => 90.5, 'plate_width_mm' => 70.0], 'pieceCosts' => $porFolha + $placa,
+            ]),
+            'placa-reducao-ganha-da-medida' => $cesta(
+                ['plate_length_mm' => 50.0, 'plate_width_mm' => 40.0, 'plate_reduction_mm' => 7.5, 'plate_wrap_margin_mm' => 12.0],
+                ['pieceCosts' => $porFolha + $placa],
+            ),
+            'placa-so-um-lado-nao-existe' => $cesta(['plate_length_mm' => 50.0]),
+            'placa-dobravel-sem-folha' => $dobravel(['plate_reduction_mm' => 4.0], ['wrapCostPerM2' => 22.50]),
+            // Redonda: um diâmetro só, mesmo com outra profundidade recebida.
+            'placa-redonda' => $redonda(['plate_reduction_mm' => 6.0], ['depthMm' => 333.0]),
+            'placa-oval' => $redonda(['round_shape' => 'oval', 'plate_reduction_mm' => 6.0]),
+            'placa-redonda-colarinho' => $redondaColarinho(['plate_reduction_mm' => 6.0]),
+
             /* Cesta ou bandeja. */
             'cesta' => $cesta(),
             'cesta-corte-2-unico' => $cesta(['base_cut' => 2, 'base_wrap' => 'single']),

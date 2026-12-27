@@ -616,10 +616,21 @@ class TechnicalSheetController extends Controller
     /** "Espuma · grade 3 × 4 · 65% da altura" — o berço como a bancada o monta. */
     private function descreveBerco(Quote $quote): string
     {
+        // O recorte é o produto mais a folga: é a medida que a bancada corta.
+        $recortes = array_map(function (array $n): string {
+            $medida = fn (string $lado): float => round($n[$lado] + $n['clearance_mm'], 1);
+
+            return trim(($n['name'] ?? '').' ').' '.($n['shape'] === 'circle'
+                ? sprintf('⌀ %s mm', $medida('width_mm'))
+                : sprintf('%s × %s mm', $medida('width_mm'), $medida('depth_mm')));
+        }, $quote->cradle_layout['niches'] ?? []);
+
         $partes = array_filter([
             $quote->cradle_type?->label(),
 
-            $quote->cradle_rows !== null && $quote->cradle_columns !== null
+            $recortes === [] ? null : 'recortes: '.implode(', ', array_map('trim', $recortes)),
+
+            $recortes === [] && $quote->cradle_rows !== null && $quote->cradle_columns !== null
                 ? sprintf('grade %d × %d', $quote->cradle_rows, $quote->cradle_columns)
                 : null,
 

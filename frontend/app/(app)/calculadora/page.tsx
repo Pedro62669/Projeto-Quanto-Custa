@@ -81,6 +81,19 @@ export default function CalculadoraPage() {
       : null;
   });
 
+  // A placa de elevação aparece pelo revestimento dela, ou pelo papelão se a
+  // pessoa o tirou. Sem revestimento nenhum, null: a cor da caixa.
+  const corDaPlaca = useQuoteStore((s) => {
+    const doItem = s.spec.sheet_params?.materials;
+    const daCaixa = s.spec.components?.find((c) => c.role === "wrap")?.material_id;
+    const id =
+      doItem?.plate_wrap === null
+        ? doItem.plate_board
+        : (doItem?.plate_wrap ?? daCaixa ?? doItem?.plate_board);
+
+    return s.materials.find((m) => m.id === id)?.color_hex ?? null;
+  });
+
   const hasResult = useQuoteStore((s) => s.preview !== null || s.confirmed !== null);
 
   // No modelo livre não há geometria a renderizar — e não montar o <BoxViewer />
@@ -159,6 +172,7 @@ export default function CalculadoraPage() {
             textureUrl={material?.texture_url}
             materialLabel={material?.name}
             collarColorHex={corDoColarinho}
+            plateColorHex={corDaPlaca}
           />
         )}
       </section>

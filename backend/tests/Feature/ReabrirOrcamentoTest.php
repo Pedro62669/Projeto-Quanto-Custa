@@ -292,4 +292,101 @@ class ReabrirOrcamentoTest extends TestCase
         $this->assertSame(0.65, (float) $spec['specification']['cradle_height_ratio']);
         $this->assertSame('cradle', $spec['components'][0]['role']);
     }
+
+    /* ── O desenho do berço ────────────────────────────────────────────── */
+
+    /** @return array<string, mixed> */
+    private function desenho(): array
+    {
+        return [
+            'width_mm' => null, 'depth_mm' => null,
+            'margin_mm' => 10, 'spacing_mm' => 8.5, 'auto' => false,
+            'niches' => [
+                ['id' => 'a', 'name' => 'Mini vinho', 'shape' => 'rect', 'width_mm' => 60, 'depth_mm' => 150,
+                    'clearance_mm' => 5, 'x_mm' => -70.5, 'y_mm' => 0],
+                ['id' => 'b', 'name' => '', 'shape' => 'circle', 'width_mm' => 40, 'depth_mm' => 40,
+                    'clearance_mm' => 2, 'x_mm' => 60, 'y_mm' => 12],
+            ],
+        ];
+    }
+
+    private function comBerco(CradleType $tipo, mixed $desenho): array
+    {
+        $papelao = Material::factory()->create([
+            'cost_unit' => MaterialUnit::SquareMeter,
+            'cost_per_unit' => 8.00,
+            'thickness_mm' => 2.0,
+        ]);
+
+        return [
+            'components' => [['material_id' => $papelao->id, 'role' => 'cradle']],
+            'cradle_type' => $tipo->value,
+            'cradle_layout' => $desenho,
+        ];
+    }
+
+    #[Test]
+    public function o_desenho_do_berco_volta_igual(): void
+    {
+        $quote = $this->criar($this->comBerco(CradleType::BoardNiche, $this->desenho()));
+
+        $volta = $this->actingAs($this->usuario)
+            ->getJson("/api/quotes/{$quote->id}")->assertOk()
+            ->json('data.specification.cradle_layout');
+
+        $this->assertEquals(-70.5, $volta['niches'][0]['x_mm']);
+        $this->assertEquals(8.5, $volta['spacing_mm']);
+        $this->assertFalse($volta['auto']);
+        $this->assertSame(['a', 'b'], array_column($volta['niches'], 'id'));
+        $this->assertSame('circle', $volta['niches'][1]['shape']);
+
+        // O que volta é aceito de volta: reabrir e salvar não pode travar.
+        $this->criar($this->comBerco(CradleType::BoardNiche, $volta));
+    }
+
+    #[Test]
+    public function a_ficha_tecnica_lista_os_recortes_com_a_folga(): void
+    {
+        $quote = $this->criar($this->comBerco(CradleType::BoardNiche, $this->desenho()));
+
+        $ficha = $this->actingAs($this->usuario)
+            ->getJson("/api/quotes/{$quote->id}/technical-sheet")->assertOk();
+
+        $texto = json_encode($ficha->json(), JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('recortes: Mini vinho 65 × 155 mm, ⌀ 42 mm', $texto);
+    }
+
+    #[Test]
+    public function o_desenho_nao_muda_o_preco_por_enquanto(): void
+    {
+        $sem = $this->criar($this->comBerco(CradleType::BoardNiche, null));
+        $com = $this->criar($this->comBerco(CradleType::BoardNiche, $this->desenho()));
+
+        $this->assertNull($sem->cradle_layout);
+        $this->assertSame((float) $sem->unit_price, (float) $com->unit_price);
+    }
+
+    #[Test]
+    public function sem_berco_ou_na_grade_o_desenho_nao_e_guardado(): void
+    {
+        $this->assertNull($this->criar(['cradle_layout' => $this->desenho()])->cradle_layout);
+        $this->assertNull(
+            $this->criar($this->comBerco(CradleType::DividerGrid, $this->desenho()))->cradle_layout,
+        );
+    }
+
+    #[Test]
+    public function desenho_com_medida_impossivel_e_recusado(): void
+    {
+        $ruim = $this->desenho();
+        $ruim['niches'][0]['width_mm'] = 0;
+        $ruim['niches'][1]['shape'] = 'estrela';
+
+        $this->actingAs($this->usuario)
+            ->postJson('/api/quotes', $this->payload($this->comBerco(CradleType::BoardNiche, $ruim)))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([
+                'cradle_layout.niches.0.width_mm', 'cradle_layout.niches.1.shape',
+            ]);
+    }
 }

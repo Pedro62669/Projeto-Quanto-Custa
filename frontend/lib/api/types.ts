@@ -7,7 +7,7 @@
  * `lib/pricing/types.ts`; aqui ficam os do resto do sistema.
  */
 
-import type { SheetParams } from "@/lib/pricing/types";
+import type { CradleLayout, SheetParams } from "@/lib/pricing/types";
 
 /* ── Sessão ─────────────────────────────────────────────────────────────── */
 
@@ -331,6 +331,7 @@ export interface QuoteListItem {
     cradle_rows: number | null;
     cradle_columns: number | null;
     cradle_height_ratio: number | null;
+    cradle_layout?: CradleLayout | null;
     material?: { id: number; name: string; color_hex: string };
   };
 

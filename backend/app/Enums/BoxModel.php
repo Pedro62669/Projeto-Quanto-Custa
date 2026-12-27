@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Enums;
 
 use App\Services\Pricing\CollarBoxPieces;
+use App\Services\Pricing\ElevationPlatePieces;
 use App\Services\Pricing\FoldableBoxPieces;
 use App\Services\Pricing\LiftOffLidPieces;
 use App\Services\Pricing\MagnetBoxPieces;
@@ -343,7 +344,7 @@ enum BoxModel: string
      */
     public function sheetPieceKeys(): array
     {
-        return match ($this) {
+        $daCaixa = match ($this) {
             self::RigidTelescopic => LiftOffLidPieces::KEYS,
             self::RigidCollar, self::RigidNeck => [...LiftOffLidPieces::KEYS, ...CollarBoxPieces::KEYS],
             self::Tube => RoundBoxPieces::KEYS,
@@ -353,6 +354,8 @@ enum BoxModel: string
             self::RigidMagnet => [...LiftOffLidPieces::BASE_KEYS, ...MagnetBoxPieces::KEYS],
             default => [],
         };
+
+        return $daCaixa === [] ? [] : [...$daCaixa, ...ElevationPlatePieces::KEYS];
     }
 
     /**

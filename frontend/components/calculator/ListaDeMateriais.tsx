@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+import { EditorDoBerco } from "@/components/calculator/EditorDoBerco";
 import {
   materiaisParaPapel,
   selectComponents,
@@ -359,7 +360,9 @@ function ParametrosDoBerco() {
   );
 
   const tipo = spec.cradle_type ?? null;
-  const usaGrade = tipo !== null && COM_GRADE.includes(tipo);
+  const temRecortes = tipo !== "divider_grid" && (spec.cradle_layout?.niches.length ?? 0) > 0;
+  // Com os recortes desenhados, linhas e colunas não descrevem mais nada.
+  const usaGrade = tipo !== null && COM_GRADE.includes(tipo) && !temRecortes;
 
   return (
     <div className="space-y-3 rounded-lg border border-dashed p-3">
@@ -435,6 +438,9 @@ function ParametrosDoBerco() {
           }
         />
       </div>
+
+      {/* Sem tipo não há berço no servidor, e o desenho não teria onde ser salvo. */}
+      {tipo !== null && tipo !== "divider_grid" && <EditorDoBerco />}
     </div>
   );
 }

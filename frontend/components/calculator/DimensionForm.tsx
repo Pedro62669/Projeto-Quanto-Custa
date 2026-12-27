@@ -38,6 +38,7 @@ import {
   usesSheetPieces,
 } from "@/lib/pricing/engine";
 import { collarCeiling, neckHeight } from "@/lib/pricing/collar-box";
+import { hasPlate, PLATE_WRAP_MARGIN_MM } from "@/lib/pricing/elevation-plate";
 import { foldableMeasures } from "@/lib/pricing/foldable-box";
 import { resolveSheetParams } from "@/lib/pricing/lift-off-lid";
 import { magnetCover } from "@/lib/pricing/magnet-box";
@@ -284,6 +285,7 @@ export function DimensionForm() {
       {isCollar(spec.box_model) && <ColarinhoPorFolha />}
       {spec.box_model === "rigid_magnet" && <TampaDoIma />}
       {spec.box_model === "rigid_foldable" && <MedidasDaDobravel />}
+      {usesSheetPieces(spec.box_model) && <PlacaDeElevacao />}
 
       <Separator />
 
@@ -669,6 +671,133 @@ function TampaDoIma() {
       <p className="text-xs text-muted-foreground">
         A lombada acompanha a altura da caixa e não pode passar dela.
       </p>
+    </section>
+  );
+}
+
+/** Quanto a placa nasce menor que a caixa, para entrar nela. */
+const REDUCAO_DA_PLACA_MM = 5;
+
+/** A placa que levanta o produto dentro da caixa. Opcional em todo modelo por folha. */
+function PlacaDeElevacao() {
+  const { spec, updateSpec } = useQuoteStore(
+    useShallow((s) => ({ spec: s.spec, updateSpec: s.updateSpec })),
+  );
+
+  const params = spec.sheet_params;
+  const muda = (patch: SheetParams) => updateSpec({ sheet_params: { ...params, ...patch } });
+
+  // Medida apagada no meio da digitação vale zero: a seção não pode sumir.
+  const aberta = hasPlate(params) || params?.plate_length_mm != null || params?.plate_reduction_mm != null;
+
+  if (!aberta) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => muda({ plate_reduction_mm: REDUCAO_DA_PLACA_MM })}
+      >
+        Adicionar placa de elevação
+      </Button>
+    );
+  }
+
+  const porReducao = params?.plate_reduction_mm != null;
+
+  return (
+    <section className="space-y-3 rounded-lg border border-dashed p-3">
+      <header className="flex items-center gap-2">
+        <Layers className="size-4 text-brand" />
+        <h2 className="text-sm font-semibold">Placa de elevação</h2>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-6 px-2 text-xs font-normal text-muted-foreground"
+          onClick={() =>
+            muda({
+              plate_length_mm: null,
+              plate_width_mm: null,
+              plate_reduction_mm: null,
+              plate_wrap_margin_mm: null,
+            })
+          }
+        >
+          Remover
+        </Button>
+      </header>
+
+      <ToggleGroup
+        type="single"
+        size="sm"
+        variant="outline"
+        value={porReducao ? "reducao" : "medida"}
+        onValueChange={(v) => {
+          if (v === "reducao") {
+            muda({
+              plate_reduction_mm: REDUCAO_DA_PLACA_MM,
+              plate_length_mm: null,
+              plate_width_mm: null,
+            });
+          } else if (v === "medida") {
+            const menos = params?.plate_reduction_mm ?? 0;
+            muda({
+              plate_reduction_mm: null,
+              plate_length_mm: Math.max(spec.width_mm - menos, 1),
+              plate_width_mm: Math.max(spec.depth_mm - menos, 1),
+            });
+          }
+        }}
+        className="w-full"
+        aria-label="Como medir a placa"
+      >
+        <ToggleGroupItem value="reducao" className="flex-1 text-xs">
+          Menor que a caixa
+        </ToggleGroupItem>
+        <ToggleGroupItem value="medida" className="flex-1 text-xs">
+          Medida própria
+        </ToggleGroupItem>
+      </ToggleGroup>
+
+      <div className="grid grid-cols-3 gap-3">
+        {porReducao ? (
+          <DimensionInput
+            id="plate-reduction"
+            label="A menos"
+            value={params?.plate_reduction_mm ?? 0}
+            onChange={(plate_reduction_mm) => muda({ plate_reduction_mm })}
+            min={1}
+          />
+        ) : (
+          <>
+            <DimensionInput
+              id="plate-length"
+              label="Largura"
+              value={params?.plate_length_mm ?? 0}
+              onChange={(plate_length_mm) => muda({ plate_length_mm })}
+              min={1}
+            />
+            <DimensionInput
+              id="plate-width"
+              label="Profundidade"
+              value={params?.plate_width_mm ?? 0}
+              onChange={(plate_width_mm) => muda({ plate_width_mm })}
+              min={1}
+            />
+          </>
+        )}
+        <DimensionInput
+          id="plate-margin"
+          label="Virada"
+          value={params?.plate_wrap_margin_mm ?? PLATE_WRAP_MARGIN_MM}
+          onChange={(plate_wrap_margin_mm) => muda({ plate_wrap_margin_mm })}
+          min={0}
+        />
+      </div>
+
+      {!hasPlate(params) && (
+        <p className="text-xs text-destructive">Sem medida, a placa não entra no preço.</p>
+      )}
     </section>
   );
 }

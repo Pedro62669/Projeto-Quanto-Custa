@@ -83,6 +83,7 @@ class QuoteResource extends JsonResource
                 'cradle_rows' => $this->cradle_rows,
                 'cradle_columns' => $this->cradle_columns,
                 'cradle_height_ratio' => $this->cradle_height_ratio,
+                'cradle_layout' => $this->cradle_layout,
 
                 'material' => $this->whenLoaded('material', fn () => [
                     'id' => $this->material->id,

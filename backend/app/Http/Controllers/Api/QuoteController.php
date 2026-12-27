@@ -311,6 +311,10 @@ class QuoteController extends Controller
                 'cradle_columns' => $data['cradle_columns'] ?? null,
                 'cradle_height_ratio' => $data['cradle_height_ratio'] ?? null,
 
+                // Só com berço, e nunca na grade: ela não tem recortes.
+                'cradle_layout' => $bom['cradle'] !== null && $bom['cradle']['type'] !== CradleType::DividerGrid->value
+                    ? ($data['cradle_layout'] ?? null) : null,
+
                 'cost_setting_id' => $settings->id,
 
                 'notes' => $data['notes'] ?? null,

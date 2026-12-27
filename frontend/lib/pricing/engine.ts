@@ -1,4 +1,5 @@
 import { collarBoxPieces, collarHeight, collarInterior, collarMeasures, neckHeight } from "./collar-box";
+import { elevationPlatePieces } from "./elevation-plate";
 import { foldableBoxPieces } from "./foldable-box";
 import { basePiecesAlone, liftOffLidPieces, WITHOUT_DEFAULT_MATERIAL } from "./lift-off-lid";
 import { magnetBoxPieces } from "./magnet-box";
@@ -43,7 +44,7 @@ import type {
  *     o usuário se a API responder com uma versão diferente (motor defasado
  *     após um deploy parcial).
  */
-export const ENGINE_VERSION = "1.14.0";
+export const ENGINE_VERSION = "1.15.0";
 
 const MM2_PER_M2 = 1_000_000;
 const MM3_PER_M3 = 1_000_000_000;
@@ -903,12 +904,47 @@ export function blankDimensions(
   }
 }
 
+/**
+ * O vão livre dentro da caixa, que é o que o berço veste. Só a família do
+ * colarinho o tem diferente das medidas informadas.
+ */
+export function boxInterior(
+  spec: QuoteSpecification,
+  t: number,
+): { width: number; height: number; depth: number } {
+  const { box_model: model, width_mm: w, height_mm: h, sheet_params: params } = spec;
+  // Redonda: um diâmetro só, seja qual for a profundidade recebida.
+  const d = isCylindrical(model) && !isOval(model, params) ? w : spec.depth_mm;
+
+  if (!isCollar(model)) return { width: w, height: h, depth: d };
+
+  const lid = resolveLidDimensions(model, w, h, spec.depth_mm, 0, spec);
+  const tampa = lid?.heightMm ?? 0;
+  const acima = tampa + (isNeck(model) ? neckHeight(h, tampa, spec.neck_height_mm) : 0);
+
+  if (isCylindrical(model)) {
+    return roundCollarInterior(w, h, spec.depth_mm, acima, t, params);
+  }
+
+  const colarinho = collarMeasures(
+    w,
+    h,
+    spec.depth_mm,
+    acima,
+    isNeck(model) ? null : spec.collar_height_mm,
+    t,
+    params,
+  );
+
+  return collarInterior(h, acima, colarinho, t, params);
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
  * Berços de acomodação — espelha CradleCalculator.php
  * ──────────────────────────────────────────────────────────────────────────── */
 
 /** ⚠️ Espelham as constantes de CradleCalculator.php. */
-const CRADLE_CLEARANCE_MM = 1;
+export const CRADLE_CLEARANCE_MM = 1;
 const DEFAULT_STRIP_THICKNESS_MM = 1.9;
 const STRIP_TRIM_MM = 4;
 
@@ -1203,8 +1239,8 @@ export function calculatePricing({
   let netCollarWrapAreaPerUnit = 0;
   let sheetLines: SheetPieceLine[] = [];
 
-  // O vão que o berço veste; só o colarinho o tem diferente do informado.
-  let vao = { width: spec.width_mm, height: spec.height_mm, depth: spec.depth_mm };
+  // O vão que o berço veste.
+  const vao = boxInterior(spec, material.thickness_mm ?? 0);
 
   if (isFree(spec.box_model)) {
     /*
@@ -1264,14 +1300,6 @@ export function calculatePricing({
 
       if (!isOval(spec.box_model, spec.sheet_params)) lid = { ...lid, depthMm: lid.widthMm };
 
-      vao = roundCollarInterior(
-        spec.width_mm,
-        spec.height_mm,
-        spec.depth_mm,
-        acima,
-        t,
-        spec.sheet_params,
-      );
       pecas = roundCollarBoxPieces(
         spec.width_mm,
         spec.height_mm,
@@ -1297,7 +1325,6 @@ export function calculatePricing({
         spec.sheet_params,
       );
 
-      vao = collarInterior(spec.height_mm, acima, colarinho, t, spec.sheet_params);
       pecas = collarBoxPieces(
         spec.width_mm,
         spec.height_mm,
@@ -1310,7 +1337,6 @@ export function calculatePricing({
       // Redonda: um diâmetro só, seja qual for a profundidade recebida.
       if (!isOval(spec.box_model, spec.sheet_params)) {
         lid = { ...lid, depthMm: lid.widthMm };
-        vao = { ...vao, depth: vao.width };
       }
 
       pecas = roundBoxPieces(
@@ -1329,6 +1355,17 @@ export function calculatePricing({
         spec.sheet_params,
       );
     }
+
+    const redonda = isCylindrical(spec.box_model) && !isOval(spec.box_model, spec.sheet_params);
+
+    pecas = [
+      ...pecas,
+      ...elevationPlatePieces(
+        spec.width_mm,
+        redonda ? spec.width_mm : spec.depth_mm,
+        spec.sheet_params,
+      ),
+    ];
 
     const consumo = sheetConsumption(spec, material, pecas);
 

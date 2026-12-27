@@ -12,6 +12,7 @@ import {
   usesSheetPieces,
 } from "@/lib/pricing/engine";
 import { SHEET_PIECE_KEYS, WITHOUT_DEFAULT_MATERIAL } from "@/lib/pricing/lift-off-lid";
+import { arrangeNiches, cradleBase } from "@/lib/cradle-layout";
 import { isOval } from "@/lib/pricing/round-box";
 import type {
   BoxModel,
@@ -581,12 +582,22 @@ export const useQuoteStore = create<QuoteState>()(
        * correto ali e velho em qualquer outro caminho — reabrir um orçamento,
        * por exemplo.
        */
+      const material = materials.find((m) => m.id === bruto.material_id);
+
+      // Em automático, os recortes do berço se rearrumam a cada mudança — da
+      // lista deles ou do tamanho da caixa.
+      const desenho = bruto.cradle_layout;
+
       const spec = {
         ...bruto,
+        ...(desenho?.auto && {
+          cradle_layout: {
+            ...desenho,
+            niches: arrangeNiches(desenho, cradleBase(bruto, material?.thickness_mm ?? 0)),
+          },
+        }),
         ...paraOMotor(bruto.components ?? [], materials, bruto),
       };
-
-      const material = materials.find((m) => m.id === spec.material_id);
 
       set({ spec, preview: calculaPreview(spec, material, settings) });
     },

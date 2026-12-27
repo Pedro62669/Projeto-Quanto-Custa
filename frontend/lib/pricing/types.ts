@@ -40,6 +40,34 @@ export type MaterialUnit = "m2" | "kg" | "un";
 /** O papel de um material dentro da peça. ⚠️ Espelha o enum ComponentRole. */
 export type ComponentRole = "structure" | "wrap" | "collar_wrap" | "hardware" | "cradle";
 
+/** Um recorte do berço: o produto, a folga e onde ele fica. */
+export interface CradleNiche {
+  id: string;
+  name: string;
+  shape: "rect" | "circle";
+  /** Medidas do PRODUTO. No círculo as duas são o diâmetro. */
+  width_mm: number;
+  depth_mm: number;
+  /** Folga total somada a cada medida: o recorte é o produto mais ela. */
+  clearance_mm: number;
+  /** Centro do recorte, contado do centro da base. Y cresce para a frente da caixa. */
+  x_mm: number;
+  y_mm: number;
+}
+
+/** O desenho do berço. */
+export interface CradleLayout {
+  /** Medidas da base; null = o vão da caixa. */
+  width_mm: number | null;
+  depth_mm: number | null;
+  /** Mínimos até a borda e entre dois recortes. */
+  margin_mm: number;
+  spacing_mm: number;
+  /** Os recortes se arrumam sozinhos; arrastar um desliga. */
+  auto: boolean;
+  niches: CradleNiche[];
+}
+
 /** Construções de berço interno. ⚠️ Espelha o enum CradleType. */
 export type CradleType =
   | "foam"
@@ -309,6 +337,7 @@ export interface QuoteSpecification {
   cradle_rows?: number | null;
   cradle_columns?: number | null;
   cradle_height_ratio?: number | null;
+  cradle_layout?: CradleLayout | null;
 
   /**
    * Peças medidas à mão — só no modelo livre.
@@ -487,7 +516,9 @@ export type SheetPieceKey =
   | "lid_wall_board"
   | "lid_wall_lining"
   | "lid_wall_wrap"
-  | "lid_disc_wrap";
+  | "lid_disc_wrap"
+  | "plate_board"
+  | "plate_wrap";
 
 /** Uma parte da tira lateral: quantas vezes entra cada medida (0 a 2). */
 export interface SidePart {
@@ -567,6 +598,11 @@ export interface SheetParams {
   fold_side_extra_mm?: number;
   fold_flap_gap_mm?: number;
   fold_side_wrap_margin_mm?: number;
+  /** Placa de elevação: as duas medidas, ou quanto ela é menor que a caixa. */
+  plate_length_mm?: number | null;
+  plate_width_mm?: number | null;
+  plate_reduction_mm?: number | null;
+  plate_wrap_margin_mm?: number | null;
   /** A tira lateral em até 3 partes. Ausente ou vazia = tira inteira. */
   base_side_parts?: SidePart[] | null;
   lid_side_parts?: SidePart[] | null;
@@ -585,7 +621,7 @@ export interface PieceCost {
 
 export interface SheetPiece {
   key: SheetPieceKey;
-  group: "base" | "lid" | "collar";
+  group: "base" | "lid" | "collar" | "plate";
   role: "structure" | "lining" | "wrap";
   name: string;
   length_mm: number;
