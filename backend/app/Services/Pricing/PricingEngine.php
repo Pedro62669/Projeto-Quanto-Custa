@@ -45,6 +45,9 @@ final class PricingEngine
      * orçamento já gravado escolheu outro modelo, e para esses o caminho é o
      * mesmo bit a bit — o BlankCalculator continua sendo quem responde.
      *
+     * 1.16.0 — o berço de papelão ou de papel com os recortes desenhados é
+     * cobrado por folha, peça a peça. Sem desenho, a conta é a de sempre.
+     *
      * 1.13.0 — entra a caixa dobrável (documento 3.8.1.5). Nenhum preço anterior
      * muda.
      *
@@ -79,7 +82,7 @@ final class PricingEngine
      * sempre recebeu. Cadastrar um lote muda o preço da caixa sem mudar uma
      * linha do cálculo, e é essa fronteira que mantém a paridade possível.
      */
-    public const VERSION = '1.15.0';
+    public const VERSION = '1.16.0';
 
     private const MINUTES_PER_HOUR = 60.0;
 
@@ -337,8 +340,27 @@ final class PricingEngine
         $cradleMinutes = 0.0;
         $cradleAreaPerUnit = 0.0;
         $cradleVolumePerUnit = 0.0;
+        $cradleLines = [];
 
-        if ($input->cradle !== null) {
+        if ($input->cradle !== null && CradlePieces::applies($input->cradle['type'], $input->cradle['layout'] ?? null)) {
+            /*
+             * Com os recortes desenhados, o berço é uma lista de peças cobradas
+             * pela parte da folha, como a caixa. Sem percentual de perda.
+             */
+            $redondo = $input->boxModel->isCylindrical();
+            $consumo = $this->sheetConsumption(
+                $input,
+                CradlePieces::pieces(
+                    $input->cradle['type'], $vao, $input->cradle['height_ratio'], $redondo, $input->cradle['layout'],
+                ),
+                $input->cradle['piece_costs'] ?? [],
+            );
+
+            $cradleLines = $consumo['lines'];
+            $cradleAreaPerUnit = $consumo['structure_net_m2'];
+            $cradleCost = $consumo['structure_cost'] + $consumo['wrap_cost'];
+            $cradleMinutes = CradleType::from($input->cradle['type'])->extraProductionMinutes();
+        } elseif ($input->cradle !== null) {
             $cradleType = CradleType::from($input->cradle['type']);
 
             $consumo = (new CradleCalculator)->consumption(
@@ -494,6 +516,7 @@ final class PricingEngine
                 : 0.0,
 
             sheetLines: $sheetLines,
+            cradleLines: $cradleLines,
         );
     }
 
@@ -570,11 +593,16 @@ final class PricingEngine
      * volta à conta antiga: área mais perda, com `by_area` para a tela pedir o
      * cadastro. Recusar deixaria sem preço quem ainda não preencheu a folha.
      *
+     * No berço o material de cada peça vem em `$cradleCosts`, pela chave de
+     * material dela; ausente, vale o do berço ou o revestimento da caixa.
+     *
      * @param  list<array<string, mixed>>  $pieces
+     * @param  array<string, array<string, mixed>|null>|null  $cradleCosts
      * @return array<string, mixed>
      */
-    private function sheetConsumption(PricingInput $input, array $pieces): array
+    private function sheetConsumption(PricingInput $input, array $pieces, ?array $cradleCosts = null): array
     {
+        $custos = $cradleCosts ?? $input->pieceCosts;
         $total = [
             'structure_net_m2' => 0.0, 'structure_gross_m2' => 0.0, 'structure_cost' => 0.0,
             'wrap_net_m2' => 0.0, 'wrap_gross_m2' => 0.0, 'wrap_cost' => 0.0,
@@ -588,10 +616,17 @@ final class PricingEngine
             $ehPapelao = $peca['role'] === 'structure';
             $prefixo = $ehPapelao ? 'structure' : 'wrap';
 
-            if (array_key_exists($peca['key'], $input->pieceCosts)) {
-                $custo = $input->pieceCosts[$peca['key']];
+            $chave = $peca['material_key'] ?? $peca['key'];
+
+            if (array_key_exists($chave, $custos)) {
+                $custo = $custos[$chave];
             } elseif ($ehPapelao) {
-                $custo = ['cost_per_m2' => $input->material->costPerSquareMeter(), ...$semFolha];
+                $custo = [
+                    'cost_per_m2' => $cradleCosts === null
+                        ? $input->material->costPerSquareMeter()
+                        : $input->cradle['cost_per_unit'],
+                    ...$semFolha,
+                ];
             } else {
                 // O colarinho usa o forro dele, ou o da caixa.
                 $porM2 = match (true) {

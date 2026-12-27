@@ -102,6 +102,9 @@ export default function FichaTecnicaPage() {
         {f.cut_template.wrap.length > 0 && (
           <TabelaDePecas titulo="Revestimento" pecas={f.cut_template.wrap} />
         )}
+        {(f.cut_template.cradle?.length ?? 0) > 0 && (
+          <TabelaDePecas titulo="Berço" pecas={f.cut_template.cradle ?? []} />
+        )}
         {(f.cut_template.collar_wrap?.length ?? 0) > 0 && (
           <TabelaDePecas
             titulo="Revestimento do colarinho"

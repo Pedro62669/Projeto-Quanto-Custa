@@ -148,8 +148,12 @@ class ExportPricingFixtures extends Command
         int $columns = 1,
         float $heightRatio = 1.0,
         float $stripThicknessMm = 0.0,
+        ?array $layout = null,
+        array $pieceCosts = [],
     ): array {
         return [
+            'layout' => $layout,
+            'piece_costs' => $pieceCosts,
             'type' => $type,
             'cost_per_unit' => $costPerUnit,
             'rows' => $rows,
@@ -336,7 +340,43 @@ class ExportPricingFixtures extends Command
 
         $placa = array_fill_keys(['plate_board'], $papelao) + ['plate_wrap' => $papel];
 
+        /** Berço desenhado: um retângulo e um círculo, com medidas quebradas. */
+        $desenho = fn (array $o = []): array => [
+            'width_mm' => null, 'depth_mm' => null,
+            'niches' => [
+                ['id' => 'a', 'name' => 'Vinho', 'shape' => 'rect', 'width_mm' => 40.5, 'depth_mm' => 62.0, 'clearance_mm' => 3.0, 'x_mm' => -20, 'y_mm' => 0],
+                ['id' => 'b', 'name' => '', 'shape' => 'circle', 'width_mm' => 28.3, 'depth_mm' => 28.3, 'clearance_mm' => 2.0, 'x_mm' => 25, 'y_mm' => 0],
+            ],
+            ...$o,
+        ];
+        $doBerco = [
+            'base_board' => $papelao, 'base_lining' => $papel,
+            'niche_1_board' => $papelao, 'niche_1_lining' => $papel,
+            'niche_2_board' => $papelao, 'niche_2_lining' => $papel,
+        ];
+        $bercoDesenhado = fn (string $tipo = 'board_niche', array $layout = [], ?array $custos = null, float $altura = 0.8): array => $this->cradle(
+            $tipo, costPerUnit: 5.00, heightRatio: $altura, layout: $desenho($layout), pieceCosts: $custos ?? $doBerco,
+        );
+
         $scenarios = [
+            /* Berço desenhado, peça a peça. */
+            'berco-pecas' => $solta(['cradle' => $bercoDesenhado()]),
+            'berco-pecas-base-propria-e-margens' => $solta(['cradle' => $bercoDesenhado('board_niche', [
+                'width_mm' => 90.0, 'depth_mm' => 88.5, 'cut_margin_mm' => 7.5, 'lining_margin_mm' => 12.0,
+            ])]),
+            'berco-pecas-de-papel' => $solta(['cradle' => $bercoDesenhado('paper_niche')]),
+            'berco-pecas-papel-dobrado' => $solta(['cradle' => $bercoDesenhado('paper_fold', [], null, 0.5)]),
+            // Sem material resolvido: papelão do berço por área, forro da caixa.
+            'berco-pecas-sem-folha' => $solta(['wrapCostPerM2' => 22.50, 'cradle' => $bercoDesenhado('board_niche', [], [])]),
+            'berco-pecas-sem-forro' => $solta(['cradle' => $bercoDesenhado('board_niche', [], [...$doBerco, 'base_lining' => null, 'niche_2_lining' => null])]),
+            'berco-pecas-em-caixa-de-envio' => $base(['cradle' => $bercoDesenhado()]),
+            'berco-pecas-redonda' => $redonda([], ['cradle' => $bercoDesenhado()]),
+            'berco-pecas-oval' => $redonda(['round_shape' => 'oval'], ['cradle' => $bercoDesenhado()]),
+            'berco-pecas-colarinho' => $colarinho([], ['cradle' => $bercoDesenhado()]),
+            // Desenho na espuma não muda a conta por volume; sem recorte, a antiga.
+            'berco-desenho-na-espuma' => $solta(['cradle' => $bercoDesenhado('foam')]),
+            'berco-desenho-vazio' => $solta(['cradle' => $bercoDesenhado('board_niche', ['niches' => []])]),
+
             /* Placa de elevação, em modelos com e sem tampa. */
             'placa-medida' => $solta([
                 'sheetParams' => ['plate_length_mm' => 90.5, 'plate_width_mm' => 70.0], 'pieceCosts' => $porFolha + $placa,

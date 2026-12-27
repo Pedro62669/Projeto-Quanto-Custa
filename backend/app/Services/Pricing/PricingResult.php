@@ -94,6 +94,15 @@ final readonly class PricingResult
          * @var list<array<string, mixed>>
          */
         public array $sheetLines = [],
+
+        /**
+         * O berço peça a peça, quando os recortes foram desenhados. À parte de
+         * `sheetLines` porque existe em qualquer modelo de caixa, e o custo dele
+         * está em `cradleCost`.
+         *
+         * @var list<array<string, mixed>>
+         */
+        public array $cradleLines = [],
     ) {}
 
     /** @return array<string, mixed> */
@@ -130,6 +139,7 @@ final readonly class PricingResult
             'material_share_percent' => $this->materialSharePercent,
             'labor_share_percent' => $this->laborSharePercent,
             'sheet_lines' => $this->sheetLines,
+            'cradle_lines' => $this->cradleLines,
         ];
     }
 }

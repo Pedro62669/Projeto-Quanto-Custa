@@ -53,6 +53,9 @@ export interface CradleNiche {
   /** Centro do recorte, contado do centro da base. Y cresce para a frente da caixa. */
   x_mm: number;
   y_mm: number;
+  /** Material próprio da caixinha e do forro. Ausente = o padrão; null = sem a peça. */
+  board_material_id?: number | null;
+  lining_material_id?: number | null;
 }
 
 /** O desenho do berço. */
@@ -63,6 +66,12 @@ export interface CradleLayout {
   /** Mínimos até a borda e entre dois recortes. */
   margin_mm: number;
   spacing_mm: number;
+  /** Espaçamento do corte e vinco (a aba, no de papel) e virada do forro; ausentes = 15. */
+  cut_margin_mm?: number | null;
+  lining_margin_mm?: number | null;
+  /** Como nos nichos, para a base. */
+  base_board_material_id?: number | null;
+  base_lining_material_id?: number | null;
   /** Os recortes se arrumam sozinhos; arrastar um desliga. */
   auto: boolean;
   niches: CradleNiche[];
@@ -91,6 +100,9 @@ export interface CradleSpec {
   /** Altura do berço em fração da altura interna. 1 = até a boca da caixa. */
   height_ratio: number;
   strip_thickness_mm: number;
+  /** O desenho e o material de cada peça, por `material_key`. */
+  layout?: CradleLayout | null;
+  piece_costs?: Record<string, PieceCost | null>;
 }
 
 /**
@@ -463,6 +475,9 @@ export interface PricingBreakdown {
 
   /** A ficha peça a peça; vazia fora dos modelos cobrados por folha. */
   sheet_lines?: SheetPieceLine[];
+
+  /** O berço peça a peça, quando os recortes foram desenhados. */
+  cradle_lines?: CradlePieceLine[];
 }
 
 /* ── Peças cobradas por folha ─────────────────────────────────────────────── */
@@ -629,7 +644,15 @@ export interface SheetPiece {
   quantity: number;
 }
 
-export interface SheetPieceLine extends SheetPiece {
+/** Uma peça do berço. `material_key` é de quem é o material: a base ou o nicho. */
+export interface CradlePiece extends Omit<SheetPiece, "key" | "group"> {
+  key: string;
+  group: "cradle";
+  material_key: string;
+}
+
+/** O que o motor descobre de cada peça. */
+export interface PieceStatus {
   /** Falso = sem material, e por isso não cobrada. */
   priced: boolean;
   /** Cobrada por área porque o material não tem medida de folha. */
@@ -641,3 +664,6 @@ export interface SheetPieceLine extends SheetPiece {
   sheets: number | null;
   cost_per_box: number;
 }
+
+export type SheetPieceLine = SheetPiece & PieceStatus;
+export type CradlePieceLine = CradlePiece & PieceStatus;

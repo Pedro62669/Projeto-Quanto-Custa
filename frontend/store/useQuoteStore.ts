@@ -13,14 +13,17 @@ import {
 } from "@/lib/pricing/engine";
 import { SHEET_PIECE_KEYS, WITHOUT_DEFAULT_MATERIAL } from "@/lib/pricing/lift-off-lid";
 import { arrangeNiches, cradleBase } from "@/lib/cradle-layout";
+import { cradleMaterialSlots, hasCradlePieces } from "@/lib/pricing/cradle-pieces";
 import { isOval } from "@/lib/pricing/round-box";
 import type {
   BoxModel,
   ComponentInput,
   ComponentRole,
   CostSettings,
+  CradleLayout,
   CustomPartInput,
   Material,
+  PieceCost,
   PricingBreakdown,
   QuoteSpecification,
 } from "@/lib/pricing/types";
@@ -283,9 +286,57 @@ function paraOMotor(
             // A espessura da tira sai do MATERIAL, não do formulário: quem
             // define a largura da ranhura é o papelão escolhido.
             strip_thickness_mm: cradleMaterial.thickness_mm ?? 0,
+
+            layout: spec.cradle_layout ?? null,
+            piece_costs: hasCradlePieces(spec.cradle_type, spec.cradle_layout)
+              ? custoDoBerco(
+                  spec.cradle_layout,
+                  cradleMaterial,
+                  // Caixa dobrada não tem revestimento, ainda que sobre um na lista.
+                  wrap && isRigid(spec.box_model) ? acha(wrap.material_id) : undefined,
+                  acha,
+                )
+              : {},
           }
         : null,
   };
+}
+
+function custoDaFolha(material: Material, porM2: number): PieceCost {
+  return {
+    cost_per_m2: porM2,
+    sheet_cost: material.cost_per_sheet ?? null,
+    sheet_width_mm: material.sheet_width_mm ?? null,
+    sheet_length_mm: material.sheet_length_mm ?? null,
+    allow_rotation: (material.grain_direction ?? "none") === "none",
+  };
+}
+
+/**
+ * O material de cada peça do berço desenhado.
+ *
+ * ⚠️ Espelha QuoteController::resolveCradleMaterials(): sem escolha própria, o
+ * papelão usa o material do berço e o forro usa o revestimento da caixa.
+ */
+function custoDoBerco(
+  layout: CradleLayout,
+  berco: Material,
+  forro: Material | undefined,
+  acha: (id: number) => Material | undefined,
+): Record<string, PieceCost | null> {
+  return Object.fromEntries(
+    Object.entries(cradleMaterialSlots(layout)).map(([chave, vaga]) => {
+      const material =
+        vaga.id === undefined ? (vaga.board ? berco : forro) : vaga.id === null ? undefined : acha(vaga.id);
+
+      return [
+        chave,
+        material && material.cost_per_m2 !== null
+          ? custoDaFolha(material, material.cost_per_m2)
+          : null,
+      ];
+    }),
+  );
 }
 
 /**
@@ -321,13 +372,7 @@ function custoDasPecas(
     if (id === null) {
       saida[chave] = null;
     } else if (material && material.cost_per_m2 !== null) {
-      saida[chave] = {
-        cost_per_m2: material.cost_per_m2,
-        sheet_cost: material.cost_per_sheet ?? null,
-        sheet_width_mm: material.sheet_width_mm ?? null,
-        sheet_length_mm: material.sheet_length_mm ?? null,
-        allow_rotation: (material.grain_direction ?? "none") === "none",
-      };
+      saida[chave] = custoDaFolha(material, material.cost_per_m2);
     }
   }
 

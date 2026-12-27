@@ -24,7 +24,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isCollar, isMagnet } from "@/lib/pricing/engine";
 import { MAX_SIDE_PARTS, resolveSheetParams } from "@/lib/pricing/lift-off-lid";
 import { isRoundSheet } from "@/lib/pricing/round-box";
-import type { SheetParams, SheetPieceLine, SidePart } from "@/lib/pricing/types";
+import type { CradlePieceLine, SheetParams, SheetPieceLine, SidePart } from "@/lib/pricing/types";
 import { formatCurrency } from "@/lib/rotulos";
 import { cn } from "@/lib/utils";
 import { materiaisParaPeca, useQuoteStore } from "@/store/useQuoteStore";
@@ -528,11 +528,13 @@ function rotuloDoPadrao(linha: SheetPieceLine): string {
   return linha.group === "collar" ? "Revestimento do colarinho" : "Revestimento da caixa";
 }
 
-function situacao(linha: SheetPieceLine, escolhido: number | null | undefined): string {
+export function situacao(
+  linha: SheetPieceLine | CradlePieceLine,
+  escolhido: number | null | undefined,
+): string {
   if (!linha.priced) {
-    if (SEM_PADRAO[linha.key] && escolhido === undefined) {
-      return `fora do preço: escolha ${SEM_PADRAO[linha.key]}`;
-    }
+    const semPadrao = linha.group === "cradle" ? undefined : SEM_PADRAO[linha.key];
+    if (semPadrao && escolhido === undefined) return `fora do preço: escolha ${semPadrao}`;
 
     return escolhido === null
       ? "fora da caixa"

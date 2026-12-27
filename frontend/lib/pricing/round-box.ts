@@ -20,7 +20,7 @@ export function isOval(model: BoxModel, params?: SheetParams | null): boolean {
 }
 
 /** O contorno da elipse, pela fórmula do documento. */
-function elipse(a: number, b: number): number {
+export function elipse(a: number, b: number): number {
   return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
 }
 

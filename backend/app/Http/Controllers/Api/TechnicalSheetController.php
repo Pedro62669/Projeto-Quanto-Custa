@@ -124,6 +124,17 @@ class TechnicalSheetController extends Controller
             );
         }
 
+        // O berço desenhado: peças próprias, em qualquer modelo de caixa.
+        $doBerco = $snapshot['breakdown']['cradle_lines'] ?? [];
+
+        if ($doBerco !== []) {
+            $materiais = collect($doBerco)
+                ->mapWithKeys(fn (array $l): array => [$l['key'] => $snapshot['cradle_materials'][$l['material_key']] ?? null])
+                ->all();
+            $pecas = $this->gabaritoPorFolha($doBerco, $materiais);
+            $gabarito['cradle'] = [...$pecas['structure'], ...$pecas['wrap']];
+        }
+
         return response()->json([
             'data' => [
                 'quote' => [
@@ -253,6 +264,11 @@ class TechnicalSheetController extends Controller
             : (($snapshot['breakdown']['sheet_lines'] ?? []) !== []
                 ? $this->gruposPorFolha($gabarito)
                 : $this->gruposComGeometria($quote, $gabarito));
+
+        // Nos outros modelos o berço é cortado à parte da caixa.
+        if (($snapshot['breakdown']['sheet_lines'] ?? []) === [] && ($gabarito['cradle'] ?? []) !== []) {
+            array_push($grupos, ...$this->gruposPorFolha(['structure' => $gabarito['cradle'], 'wrap' => []]));
+        }
 
         $planos = [];
         $avisos = [];
@@ -395,7 +411,7 @@ class TechnicalSheetController extends Controller
      */
     private function gruposPorFolha(array $gabarito): array
     {
-        $porMaterial = collect([...$gabarito['structure'], ...$gabarito['wrap'], ...$gabarito['collar_wrap'] ?? []])
+        $porMaterial = collect([...$gabarito['structure'], ...$gabarito['wrap'], ...$gabarito['collar_wrap'] ?? [], ...$gabarito['cradle'] ?? []])
             ->whereNotNull('material_id')
             ->groupBy('material_id');
 
@@ -557,6 +573,7 @@ class TechnicalSheetController extends Controller
             'structure' => 'Papelão cinza',
             'wrap' => 'Revestimento',
             'collar_wrap' => 'Revestimento do colarinho',
+            'cradle' => 'Peça do berço',
         ];
 
         foreach ($papeis as $papel => $rotulo) {

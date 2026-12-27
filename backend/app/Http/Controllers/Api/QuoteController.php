@@ -18,6 +18,7 @@ use App\Models\CostSetting;
 use App\Models\Material;
 use App\Models\Quote;
 use App\Services\Pricing\CompanyHourCalculator;
+use App\Services\Pricing\CradlePieces;
 use App\Services\Pricing\LiftOffLidPieces;
 use App\Services\Pricing\PricingEngine;
 use App\Services\Pricing\PricingInput;
@@ -384,6 +385,7 @@ class QuoteController extends Controller
                     // De que material saiu cada linha de `breakdown.sheet_lines`,
                     // com o valor da folha no dia. É o que a ficha técnica lê.
                     'sheet_materials' => $bom['sheet_materials'],
+                    'cradle_materials' => $bom['cradle']['materials'] ?? [],
                 ],
             ],
         ];
@@ -642,20 +644,52 @@ class QuoteController extends Controller
 
             $m = $cache[$id] ??= Material::active()->findOrFail($id);
 
-            $saida[$chave] = [
-                'id' => $m->id,
-                'name' => $m->name,
-                'cost' => [
-                    'cost_per_m2' => $m->costPerSquareMeter(),
-                    'sheet_cost' => $m->costPerSheet(),
-                    'sheet_width_mm' => $m->sheet_width_mm !== null ? (float) $m->sheet_width_mm : null,
-                    'sheet_length_mm' => $m->sheet_length_mm !== null ? (float) $m->sheet_length_mm : null,
-                    'allow_rotation' => $m->grain_direction?->permiteRotacao() ?? true,
-                ],
-            ];
+            $saida[$chave] = $this->materialDaPeca($m);
         }
 
         return $saida;
+    }
+
+    /** @return array{id: int, name: string, cost: array<string, mixed>} */
+    private function materialDaPeca(Material $m): array
+    {
+        return [
+            'id' => $m->id,
+            'name' => $m->name,
+            'cost' => [
+                'cost_per_m2' => $m->costPerSquareMeter(),
+                'sheet_cost' => $m->costPerSheet(),
+                'sheet_width_mm' => $m->sheet_width_mm !== null ? (float) $m->sheet_width_mm : null,
+                'sheet_length_mm' => $m->sheet_length_mm !== null ? (float) $m->sheet_length_mm : null,
+                'allow_rotation' => $m->grain_direction?->permiteRotacao() ?? true,
+            ],
+        ];
+    }
+
+    /**
+     * O material de cada peça do berço desenhado. Sem escolha própria, o papelão
+     * usa o material do berço e o forro usa o revestimento da caixa. Null = a
+     * pessoa tirou a peça, ou a caixa não tem revestimento.
+     *
+     * @param  array<string, mixed>  $desenho
+     * @param  array<string, mixed>  $data
+     * @return array<string, array{id: int, name: string, cost: array<string, mixed>}|null>
+     */
+    private function resolveCradleMaterials(array $desenho, Material $berco, array $data, ?Material $revestimento): array
+    {
+        // Caixa dobrada não tem revestimento, ainda que sobre um na lista.
+        $forro = BoxModel::from($data['box_model'] ?? BoxModel::Rsc->value)->isRigid() ? $revestimento : null;
+        $cache = [];
+
+        return array_map(function (array $vaga) use ($berco, $forro, &$cache): ?array {
+            $m = match (true) {
+                ! $vaga['chosen'] => $vaga['board'] ? $berco : $forro,
+                $vaga['id'] === null => null,
+                default => $cache[$vaga['id']] ??= Material::active()->findOrFail($vaga['id']),
+            };
+
+            return $m === null ? null : $this->materialDaPeca($m);
+        }, CradlePieces::materialSlots($desenho));
     }
 
     /**
@@ -811,7 +845,7 @@ class QuoteController extends Controller
             'collar_wrap_cost_per_m2' => $collarWrapMaterial?->costPerSquareMeter(),
             'collar_wrap_material_id' => $collarWrapMaterial?->id,
             'hardware' => $hardware,
-            'cradle' => $this->resolveCradle($cradleMaterial, $data),
+            'cradle' => $this->resolveCradle($cradleMaterial, $data, $wrapMaterial),
 
             // A lista a gravar — ver `store()`. Fica fora de `hardware` porque
             // aquele é entrada do motor, e este é o que vira linha no banco.
@@ -830,15 +864,25 @@ class QuoteController extends Controller
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>|null
      */
-    private function resolveCradle(?Material $material, array $data): ?array
+    private function resolveCradle(?Material $material, array $data, ?Material $revestimento): ?array
     {
         if ($material === null || ! isset($data['cradle_type'])) {
             return null;
         }
 
         $type = CradleType::from($data['cradle_type']);
+        $desenho = $data['cradle_layout'] ?? null;
+
+        // O material de cada peça, quando há recortes desenhados.
+        $materiais = CradlePieces::applies($type->value, $desenho)
+            ? $this->resolveCradleMaterials($desenho, $material, $data, $revestimento)
+            : [];
 
         return [
+            'layout' => $desenho,
+            'materials' => $materiais,
+            'piece_costs' => array_map(fn (?array $m) => $m['cost'] ?? null, $materiais),
+
             'type' => $type->value,
 
             'cost_per_unit' => $type->isVolumetric()

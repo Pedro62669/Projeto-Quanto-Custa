@@ -444,6 +444,8 @@ export interface TechnicalSheet {
     wrap: CutPiece[];
     /** Só na caixa com colarinho: a folha do forro, que pode ser outro material. */
     collar_wrap?: CutPiece[];
+    /** O berço desenhado, com o papelão e os forros dele. */
+    cradle?: CutPiece[];
     notes?: string[];
     [key: string]: unknown;
   };

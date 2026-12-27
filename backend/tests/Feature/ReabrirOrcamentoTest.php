@@ -303,7 +303,7 @@ class ReabrirOrcamentoTest extends TestCase
             'margin_mm' => 10, 'spacing_mm' => 8.5, 'auto' => false,
             'niches' => [
                 ['id' => 'a', 'name' => 'Mini vinho', 'shape' => 'rect', 'width_mm' => 60, 'depth_mm' => 150,
-                    'clearance_mm' => 5, 'x_mm' => -70.5, 'y_mm' => 0],
+                    'clearance_mm' => 5, 'x_mm' => -70.5, 'y_mm' => 0, 'lining_material_id' => null],
                 ['id' => 'b', 'name' => '', 'shape' => 'circle', 'width_mm' => 40, 'depth_mm' => 40,
                     'clearance_mm' => 2, 'x_mm' => 60, 'y_mm' => 12],
             ],
@@ -339,6 +339,10 @@ class ReabrirOrcamentoTest extends TestCase
         $this->assertFalse($volta['auto']);
         $this->assertSame(['a', 'b'], array_column($volta['niches'], 'id'));
         $this->assertSame('circle', $volta['niches'][1]['shape']);
+        // Null é "sem a peça" e ausente é "o padrão": a diferença tem que sobreviver.
+        $this->assertArrayHasKey('lining_material_id', $volta['niches'][0]);
+        $this->assertNull($volta['niches'][0]['lining_material_id']);
+        $this->assertArrayNotHasKey('board_material_id', $volta['niches'][0]);
 
         // O que volta é aceito de volta: reabrir e salvar não pode travar.
         $this->criar($this->comBerco(CradleType::BoardNiche, $volta));
@@ -354,16 +358,6 @@ class ReabrirOrcamentoTest extends TestCase
 
         $texto = json_encode($ficha->json(), JSON_UNESCAPED_UNICODE);
         $this->assertStringContainsString('recortes: Mini vinho 65 × 155 mm, ⌀ 42 mm', $texto);
-    }
-
-    #[Test]
-    public function o_desenho_nao_muda_o_preco_por_enquanto(): void
-    {
-        $sem = $this->criar($this->comBerco(CradleType::BoardNiche, null));
-        $com = $this->criar($this->comBerco(CradleType::BoardNiche, $this->desenho()));
-
-        $this->assertNull($sem->cradle_layout);
-        $this->assertSame((float) $sem->unit_price, (float) $com->unit_price);
     }
 
     #[Test]

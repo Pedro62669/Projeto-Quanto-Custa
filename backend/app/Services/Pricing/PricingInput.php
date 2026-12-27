@@ -111,7 +111,9 @@ final readonly class PricingInput
          *     rows: int,
          *     columns: int,
          *     height_ratio: float,
-         *     strip_thickness_mm: float
+         *     strip_thickness_mm: float,
+         *     layout?: array<string, mixed>|null,
+         *     piece_costs?: array<string, array<string, mixed>|null>
          * }|null
          */
         public ?array $cradle = null,

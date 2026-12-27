@@ -200,7 +200,7 @@ final class RoundBoxPieces
     }
 
     /** O contorno da elipse, pela fórmula do documento. */
-    private static function ellipse(float $a, float $b): float
+    public static function ellipse(float $a, float $b): float
     {
         return M_PI * (3 * ($a + $b) - sqrt((3 * $a + $b) * ($a + 3 * $b)));
     }

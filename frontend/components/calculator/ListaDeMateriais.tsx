@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 
 import { EditorDoBerco } from "@/components/calculator/EditorDoBerco";
+import { PecasDoBerco } from "@/components/calculator/PecasDoBerco";
 import {
   materiaisParaPapel,
   selectComponents,
@@ -441,6 +442,8 @@ function ParametrosDoBerco() {
 
       {/* Sem tipo não há berço no servidor, e o desenho não teria onde ser salvo. */}
       {tipo !== null && tipo !== "divider_grid" && <EditorDoBerco />}
+
+      <PecasDoBerco />
     </div>
   );
 }

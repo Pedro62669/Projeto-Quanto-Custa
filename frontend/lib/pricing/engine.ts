@@ -1,4 +1,5 @@
 import { collarBoxPieces, collarHeight, collarInterior, collarMeasures, neckHeight } from "./collar-box";
+import { cradlePieces, hasCradlePieces } from "./cradle-pieces";
 import { elevationPlatePieces } from "./elevation-plate";
 import { foldableBoxPieces } from "./foldable-box";
 import { basePiecesAlone, liftOffLidPieces, WITHOUT_DEFAULT_MATERIAL } from "./lift-off-lid";
@@ -13,6 +14,8 @@ import { round } from "./round";
 import { sheetLine } from "./sheet-yield";
 import type {
   BoxModel,
+  CradlePiece,
+  CradlePieceLine,
   CradleType,
   CompanyHourBreakdown,
   CompanyHourParams,
@@ -22,6 +25,7 @@ import type {
   EfficiencyScenarioResult,
   Material,
   PieceCost,
+  PieceStatus,
   PricingBreakdown,
   PricingMode,
   QuoteSpecification,
@@ -44,7 +48,7 @@ import type {
  *     o usuário se a API responder com uma versão diferente (motor defasado
  *     após um deploy parcial).
  */
-export const ENGINE_VERSION = "1.15.0";
+export const ENGINE_VERSION = "1.16.0";
 
 const MM2_PER_M2 = 1_000_000;
 const MM3_PER_M3 = 1_000_000_000;
@@ -1493,8 +1497,28 @@ export function calculatePricing({
   let cradleMinutes = 0;
   let cradleAreaPerUnit = 0;
   let cradleVolumePerUnit = 0;
+  let cradleLines: CradlePieceLine[] = [];
 
-  if (spec.cradle) {
+  if (spec.cradle && hasCradlePieces(spec.cradle.type, spec.cradle.layout)) {
+    // Com os recortes desenhados: peças cobradas pela parte da folha, sem perda.
+    const consumo = sheetConsumption<CradlePiece>(
+      spec,
+      material,
+      cradlePieces(
+        spec.cradle.type,
+        vao,
+        spec.cradle.height_ratio,
+        isCylindrical(spec.box_model),
+        spec.cradle.layout,
+      ),
+      spec.cradle.piece_costs ?? {},
+    );
+
+    cradleLines = consumo.lines;
+    cradleAreaPerUnit = consumo.structure.net;
+    cradleCost = consumo.structure.cost + consumo.wrap.cost;
+    cradleMinutes = cradleExtraMinutes(spec.cradle.type);
+  } else if (spec.cradle) {
     const c = cradleConsumption(
       spec.cradle.type,
       vao.width,
@@ -1638,6 +1662,7 @@ export function calculatePricing({
       unit_price > 0 ? round((laborCost / unit_price) * 100, 2) : 0,
 
     sheet_lines: sheetLines,
+    cradle_lines: cradleLines,
   };
 }
 
@@ -1656,24 +1681,32 @@ const semFolha = (cost_per_m2: number): PieceCost => ({
  * ⚠️ Espelha PricingEngine::sheetConsumption(), na mesma ordem de contas — ver
  * lá por que a perda percentual não entra e o que acontece sem medida de folha.
  */
-function sheetConsumption(
+function sheetConsumption<P extends SheetPiece | CradlePiece = SheetPiece>(
   spec: QuoteSpecification,
   material: Material,
-  pieces: SheetPiece[],
+  pieces: P[],
+  /** Só no berço: o material de cada peça, pela chave de material dela. */
+  cradleCosts?: Record<string, PieceCost | null>,
 ) {
+  type Linha = P & PieceStatus;
   const structure = { net: 0, gross: 0, cost: 0 };
   const wrap = { net: 0, gross: 0, cost: 0 };
   let collarWrapNet = 0;
-  const lines: SheetPieceLine[] = [];
-  const escolhidos = spec.piece_costs ?? {};
+  const lines: Linha[] = [];
+  const escolhidos: Record<string, PieceCost | null | undefined> =
+    cradleCosts ?? spec.piece_costs ?? {};
 
   for (const peca of pieces) {
     const ehPapelao = peca.role === "structure";
     const soma = ehPapelao ? structure : wrap;
     let custo: PieceCost | null;
 
-    if (escolhidos[peca.key] !== undefined) {
-      custo = escolhidos[peca.key] ?? null;
+    const chave = "material_key" in peca ? peca.material_key : peca.key;
+
+    if (escolhidos[chave] !== undefined) {
+      custo = escolhidos[chave] ?? null;
+    } else if (ehPapelao && cradleCosts) {
+      custo = semFolha(spec.cradle?.cost_per_unit ?? 0);
     } else if (ehPapelao) {
       if (material.cost_per_m2 === null) {
         throw new Error(
@@ -1685,7 +1718,7 @@ function sheetConsumption(
     } else {
       // O colarinho usa o forro dele, ou o da caixa.
       const porM2 =
-        WITHOUT_DEFAULT_MATERIAL.includes(peca.key)
+        (WITHOUT_DEFAULT_MATERIAL as readonly string[]).includes(peca.key)
           ? null
           : peca.group === "collar"
             ? (spec.collar_wrap_cost_per_m2 ?? spec.wrap_cost_per_m2)
@@ -1694,10 +1727,7 @@ function sheetConsumption(
       custo = porM2 == null ? null : semFolha(porM2);
     }
 
-    const linha: SheetPieceLine = {
-      ...peca,
-      length_mm: round(peca.length_mm, 2),
-      width_mm: round(peca.width_mm, 2),
+    const situacao: PieceStatus = {
       priced: custo !== null,
       by_area: false,
       per_sheet: null,
@@ -1706,6 +1736,12 @@ function sheetConsumption(
       sheets: null,
       cost_per_box: 0,
     };
+    const linha: Linha = Object.assign(
+      {},
+      peca,
+      { length_mm: round(peca.length_mm, 2), width_mm: round(peca.width_mm, 2) },
+      situacao,
+    );
 
     lines.push(linha);
     if (custo === null) continue;
