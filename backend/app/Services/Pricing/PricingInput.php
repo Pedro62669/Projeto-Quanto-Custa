@@ -143,6 +143,28 @@ final readonly class PricingInput
          * }>
          */
         public array $customParts = [],
+
+        /**
+         * Corte, revestimento e margens da ficha por peças. Ver
+         * LiftOffLidPieces::DEFAULTS. Só nos modelos cobrados por folha.
+         *
+         * @var array<string, mixed>
+         */
+        public array $sheetParams = [],
+
+        /**
+         * O material de cada peça, por chave, já em números.
+         *
+         * Chave AUSENTE = o padrão (papelão da caixa ou o revestimento dela).
+         * Chave com null = a pessoa tirou a peça, e ela não é cobrada.
+         *
+         * @var array<string, array{
+         *     cost_per_m2: float, sheet_cost: float|null,
+         *     sheet_width_mm: float|null, sheet_length_mm: float|null,
+         *     allow_rotation: bool
+         * }|null>
+         */
+        public array $pieceCosts = [],
     ) {}
 
     /**
@@ -163,6 +185,7 @@ final readonly class PricingInput
         ?array $cradle = null,
         array $customParts = [],
         ?float $collarWrapCostPerM2 = null,
+        array $pieceCosts = [],
     ): self {
         $boxModel = BoxModel::from($data['box_model'] ?? BoxModel::Rsc->value);
 
@@ -230,6 +253,9 @@ final readonly class PricingInput
              * vezes — e o número sairia plausível, que é o pior tipo de erro.
              */
             customParts: $boxModel->isFree() ? $customParts : [],
+
+            sheetParams: $boxModel->usesSheetPieces() ? ($data['sheet_params'] ?? []) : [],
+            pieceCosts: $boxModel->usesSheetPieces() ? $pieceCosts : [],
         );
     }
 }

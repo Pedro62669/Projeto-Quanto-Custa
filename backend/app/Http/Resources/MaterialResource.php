@@ -64,6 +64,12 @@ class MaterialResource extends JsonResource
                 ? round($this->costPerPiece(), 4)
                 : null,
 
+            // O valor da folha inteira, para o preview dos modelos cobrados por
+            // folha. Null sem a medida dela cadastrada.
+            'cost_per_sheet' => $temArea && $this->costPerSheet() !== null
+                ? round($this->costPerSheet(), 4)
+                : null,
+
             'cost_per_m3' => $this->cost_unit->isVolumetric()
                 ? round($this->costPerCubicMeter(), 4)
                 : null,

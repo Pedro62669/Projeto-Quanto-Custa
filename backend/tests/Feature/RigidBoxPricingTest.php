@@ -96,7 +96,9 @@ class RigidBoxPricingTest extends TestCase
     public function o_revestimento_consome_mais_chapa_que_a_estrutura(): void
     {
         $response = $this->actingAs($this->usuario)
-            ->postJson('/api/quotes/simulate', $this->spec())
+            ->postJson('/api/quotes/simulate', $this->spec([
+                'components' => [['material_id' => $this->revestimento->id, 'role' => 'wrap']],
+            ]))
             ->assertOk();
 
         /*
@@ -455,7 +457,9 @@ class RigidBoxPricingTest extends TestCase
     #[Test]
     public function a_aba_envolvente_consome_mais_capa_que_a_simples(): void
     {
-        $simples = $this->areas('rigid_magnet');
+        // A caixa livro com aba tem a mesma capa da ímã simples, que passou a
+        // ser cobrada por folha e não se compara por área com esta.
+        $simples = $this->areas('rigid_book_flap');
         $envolvente = $this->areas('rigid_magnet_wrap');
 
         // Ela desce a parede frontal E dobra sob o fundo: mais capa corrida.
@@ -466,7 +470,7 @@ class RigidBoxPricingTest extends TestCase
     #[Test]
     public function as_abas_laterais_acrescentam_paineis_proprios(): void
     {
-        $simples = $this->areas('rigid_magnet');
+        $simples = $this->areas('rigid_book_flap');
         $laterais = $this->areas('rigid_magnet_side');
 
         /*

@@ -117,7 +117,7 @@
     <tr>
         <td>
             <strong>{{ $quote->box_model->label() }}</strong><br>
-            Medidas internas:
+            {{ $quote->dimensionsLabel() }}:
             {{ number_format($quote->width_mm, 0, ',', '.') }} ×
             {{ number_format($quote->depth_mm, 0, ',', '.') }} ×
             {{ number_format($quote->height_mm, 0, ',', '.') }} mm

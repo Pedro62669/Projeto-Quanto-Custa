@@ -34,7 +34,7 @@ export const ROTULO_MODELO: Record<string, string> = {
   tray: "Caixa com tampa",
   sleeve: "Caixa luva",
   pouch: "Saco / envelope",
-  tube: "Tubo / lata",
+  tube: "Redonda ou oval",
   drawer: "Caixa gaveta",
   rigid_telescopic: "Rígida telescópica",
   rigid_collar: "Rígida com colarinho",
@@ -46,6 +46,8 @@ export const ROTULO_MODELO: Record<string, string> = {
   rigid_magnet: "Rígida com ímã",
   rigid_magnet_side: "Rígida com ímã lateral",
   rigid_magnet_wrap: "Rígida com ímã envolvente",
+  rigid_foldable: "Rígida dobrável",
+  rigid_basket: "Cesta ou bandeja",
   free: "Modelo livre",
 };
 

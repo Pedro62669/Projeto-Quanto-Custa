@@ -143,7 +143,7 @@ class CollarBoxTest extends TestCase
     }
 
     #[Test]
-    public function a_ficha_corta_o_colarinho_da_folha_da_camurca(): void
+    public function a_ficha_antiga_corta_o_colarinho_como_foi_vendido(): void
     {
         $criado = $this->actingAs($this->usuario)
             ->postJson('/api/quotes', $this->spec([
@@ -155,6 +155,18 @@ class CollarBoxTest extends TestCase
             ]))->assertCreated();
 
         $quote = Quote::query()->findOrFail($criado->json('data.id'));
+
+        /*
+         * Vendida ANTES da cobrança por folha: sem as linhas no snapshot, e com
+         * a tampa de então. As medidas gravadas são o vão dentro do colarinho.
+         */
+        $snapshot = $quote->pricing_snapshot;
+        unset($snapshot['breakdown']['sheet_lines'], $snapshot['sheet_materials']);
+        $snapshot['breakdown'] = [
+            ...$snapshot['breakdown'],
+            'lid_width_mm' => 107.8, 'lid_depth_mm' => 107.8, 'lid_height_mm' => 32.85,
+        ];
+        $quote->forceFill(['pricing_snapshot' => $snapshot])->save();
 
         $ficha = $this->actingAs($this->usuario)
             ->getJson("/api/quotes/{$quote->id}/technical-sheet")
@@ -175,6 +187,8 @@ class CollarBoxTest extends TestCase
         $this->assertSame(125.7, $paredes['height_mm']);
         $this->assertSame(100, $fundo['width_mm']);
 
+        $this->assertSame('Medidas internas', $ficha->json('data.specification.dimensions_label'));
+
         // O colarinho tem fundo e quatro paredes na estrutura.
         $estrutura = collect($ficha->json('data.cut_template.structure'));
         $this->assertNotNull($estrutura->firstWhere('name', 'Colarinho — fundo'));
@@ -188,6 +202,83 @@ class CollarBoxTest extends TestCase
     }
 
     #[Test]
+    public function a_ficha_corta_o_colarinho_da_folha_da_camurca(): void
+    {
+        $id = $this->actingAs($this->usuario)
+            ->postJson('/api/quotes', $this->spec([
+                'client_name' => 'Ana Presentes',
+                'components' => [
+                    ['material_id' => $this->papel->id, 'role' => 'wrap'],
+                    ['material_id' => $this->camurca->id, 'role' => 'collar_wrap'],
+                ],
+            ]))->assertCreated()->json('data.id');
+
+        $ficha = $this->getJson("/api/quotes/{$id}/technical-sheet")->assertOk();
+
+        // Colarinho automático: 60 + 60 − 2 × 1,9 = 116,2. Único: 95 + 232,4 + 15.
+        $forro = collect($ficha->json('data.cut_template.collar_wrap'))->sole();
+        $this->assertSame('Colarinho — revestimento único', $forro['name']);
+        $this->assertSame(342.4, $forro['width_mm']);
+        $this->assertSame('Camurça bege', $forro['material']);
+
+        $this->assertContains('Camurça bege', collect($ficha->json('data.cutting_plan.by_material'))->pluck('material.name'));
+        $this->assertSame('Medidas da base', $ficha->json('data.specification.dimensions_label'));
+
+        $separacao = collect($ficha->json('data.picking_list'));
+        $this->assertNotNull($separacao->firstWhere('piece', 'Colarinho — revestimento único'));
+        $this->assertNull($separacao->firstWhere('piece', 'Camurça bege'));
+    }
+
+    #[Test]
+    public function a_ficha_abre_com_a_tampa_mais_alta_que_a_base(): void
+    {
+        // O gabarito antigo leria 40 como o vão inteiro, e recusaria a tampa.
+        foreach (['rigid_collar', 'rigid_neck'] as $modelo) {
+            $id = $this->actingAs($this->usuario)
+                ->postJson('/api/quotes', $this->spec([
+                    'client_name' => 'Ana Presentes', 'box_model' => $modelo,
+                    'height_mm' => 40, 'lid_height_mm' => 80,
+                ]))->assertCreated()->json('data.id');
+
+            $this->getJson("/api/quotes/{$id}/technical-sheet")->assertOk();
+        }
+    }
+
+    #[Test]
+    public function o_acetato_so_e_cobrado_com_material_escolhido(): void
+    {
+        $papel = [['material_id' => $this->papel->id, 'role' => 'wrap']];
+
+        $id = $this->actingAs($this->usuario)
+            ->postJson('/api/quotes', $this->spec([
+                'client_name' => 'Ana Presentes', 'components' => $papel,
+                'sheet_params' => ['collar_type' => 'acetate'],
+            ]))->assertCreated()->json('data.id');
+
+        // Cobrá-lo como papel seria um preço errado que parece certo.
+        $avisos = implode(' ', $this->getJson("/api/quotes/{$id}/technical-sheet")->json('data.cutting_plan.warnings'));
+        $this->assertStringContainsString('acetato do colarinho não tem material', $avisos);
+        $this->assertStringNotContainsString('não tem revestimento escolhido', $avisos);
+
+        $acetato = collect($this->postJson('/api/quotes/simulate', $this->spec([
+            'components' => $papel,
+            'sheet_params' => ['collar_type' => 'acetate', 'materials' => ['collar_acetate' => $this->camurca->id]],
+        ]))->assertOk()->json('data.sheet_lines'))->firstWhere('key', 'collar_acetate');
+
+        $this->assertTrue($acetato['priced']);
+        $this->assertGreaterThan(0, $acetato['cost_per_box']);
+    }
+
+    #[Test]
+    public function um_colarinho_que_nao_fecha_volta_com_a_explicacao(): void
+    {
+        $this->actingAs($this->usuario)
+            ->postJson('/api/quotes/simulate', $this->spec(['collar_height_mm' => 50]))
+            ->assertUnprocessable()
+            ->assertJsonPath('message', fn (string $m) => str_contains($m, 'não passa da borda da base'));
+    }
+
+    #[Test]
     public function base_e_tampa_tem_a_mesma_secao(): void
     {
         $criado = $this->actingAs($this->usuario)
@@ -198,15 +289,15 @@ class CollarBoxTest extends TestCase
             ->getJson('/api/quotes/'.$criado->json('data.id').'/technical-sheet')
             ->json('data.cut_template.structure'));
 
-        // É o que alinha as paredes com a caixa fechada: o fundo da base e o
-        // teto da tampa saem com a mesma medida.
+        // É o que alinha as paredes com a caixa fechada. Sem altura informada, a
+        // tampa nasce com a da base, e as duas peças saem iguais.
         $this->assertSame(
-            $estrutura->firstWhere('name', 'Tampa — fundo')['width_mm'],
-            $estrutura->firstWhere('name', 'Base — fundo')['width_mm'],
+            $estrutura->firstWhere('name', 'Tampa — papelão')['width_mm'],
+            $estrutura->firstWhere('name', 'Base — papelão')['width_mm'],
         );
         $this->assertSame(
-            $estrutura->firstWhere('name', 'Tampa — fundo')['height_mm'],
-            $estrutura->firstWhere('name', 'Base — fundo')['height_mm'],
+            $estrutura->firstWhere('name', 'Tampa — papelão')['height_mm'],
+            $estrutura->firstWhere('name', 'Base — papelão')['height_mm'],
         );
     }
 
@@ -216,7 +307,7 @@ class CollarBoxTest extends TestCase
         $colarinho = $this->actingAs($this->usuario)
             ->postJson('/api/quotes', $this->spec([
                 'client_name' => 'Ana Presentes',
-                'collar_height_mm' => 50,
+                'collar_height_mm' => 70,
                 // Do outro modelo: não pode ser gravada aqui.
                 'neck_height_mm' => 12,
             ]))->assertCreated();
@@ -230,7 +321,7 @@ class CollarBoxTest extends TestCase
 
         $this->actingAs($this->usuario)
             ->getJson('/api/quotes/'.$colarinho->json('data.id'))
-            ->assertJsonPath('data.specification.collar_height_mm', 50)
+            ->assertJsonPath('data.specification.collar_height_mm', 70)
             ->assertJsonPath('data.specification.neck_height_mm', null);
 
         $this->actingAs($this->usuario)
@@ -249,27 +340,51 @@ class CollarBoxTest extends TestCase
                 'neck_height_mm' => 12,
             ]))->assertCreated();
 
-        $notas = $this->actingAs($this->usuario)
-            ->getJson('/api/quotes/'.$criado->json('data.id').'/technical-sheet')
-            ->assertOk()
-            ->json('data.cut_template.notes');
+        $ficha = fn () => $this->getJson('/api/quotes/'.$criado->json('data.id').'/technical-sheet')->assertOk();
+        $avisa = fn ($f) => str_contains(implode(' ', $f->json('data.cut_template.notes')), '12 mm dele à mostra');
 
-        $this->assertNotEmpty(array_filter($notas, fn ($n) => str_contains($n, '12 mm dele à mostra')));
+        $nova = $ficha();
+        $this->assertTrue($avisa($nova));
+        $this->assertSame('Medidas da base', $nova->json('data.specification.dimensions_label'));
+        // Colarinho de 60 + 60 + 12 − 2 × 1,9 = 128,2: 95 + 2 × 128,2.
+        $this->assertSame(351.4, collect($nova->json('data.cut_template.structure'))
+            ->firstWhere('name', 'Colarinho — papelão')['width_mm']);
+
+        // Vendida antes da cobrança por folha: segue a geometria de então.
+        $quote = Quote::query()->findOrFail($criado->json('data.id'));
+        $snapshot = $quote->pricing_snapshot;
+        unset($snapshot['breakdown']['sheet_lines'], $snapshot['sheet_materials']);
+        $snapshot['breakdown'] = [
+            ...$snapshot['breakdown'],
+            'lid_width_mm' => 107.8, 'lid_depth_mm' => 107.8, 'lid_height_mm' => 28.35,
+        ];
+        $quote->forceFill(['pricing_snapshot' => $snapshot])->save();
+
+        $antiga = $ficha();
+        $this->assertTrue($avisa($antiga));
+        $this->assertSame('Medidas internas', $antiga->json('data.specification.dimensions_label'));
+        $this->assertNotNull(collect($antiga->json('data.cut_template.structure'))->firstWhere('name', 'Colarinho — fundo'));
     }
 
     #[Test]
-    public function a_ficha_da_redonda_corta_copos_e_discos(): void
+    public function a_ficha_antiga_da_redonda_corta_copos_e_discos(): void
     {
         $criado = $this->actingAs($this->usuario)
             ->postJson('/api/quotes', $this->spec([
                 'client_name' => 'Ana Presentes',
                 'box_model' => 'rigid_round_neck',
-                'neck_height_mm' => 10,
+                'neck_height_mm' => 10, 'lid_height_mm' => 20,
                 'components' => [
                     ['material_id' => $this->papel->id, 'role' => 'wrap'],
                     ['material_id' => $this->camurca->id, 'role' => 'collar_wrap'],
                 ],
             ]))->assertCreated();
+
+        // Vendido antes da cobrança por folha: sem as peças no snapshot.
+        $quote = Quote::query()->findOrFail($criado->json('data.id'));
+        $snapshot = $quote->pricing_snapshot;
+        unset($snapshot['breakdown']['sheet_lines'], $snapshot['sheet_materials']);
+        $quote->forceFill(['pricing_snapshot' => $snapshot])->save();
 
         $ficha = $this->actingAs($this->usuario)
             ->getJson('/api/quotes/'.$criado->json('data.id').'/technical-sheet')
@@ -294,11 +409,18 @@ class CollarBoxTest extends TestCase
     }
 
     #[Test]
-    public function uma_tampa_que_nao_deixa_base_volta_com_a_explicacao(): void
+    public function a_redonda_com_pescoco_aceita_a_tampa_alta_e_avisa_da_faixa(): void
     {
-        $this->actingAs($this->usuario)
-            ->postJson('/api/quotes/simulate', $this->spec(['lid_height_mm' => 70]))
-            ->assertUnprocessable()
-            ->assertJsonPath('message', fn (string $m) => str_contains($m, 'Diminua a altura da tampa'));
+        // Medindo a base, a altura da tampa não tira nada dela.
+        $id = $this->actingAs($this->usuario)
+            ->postJson('/api/quotes', $this->spec([
+                'client_name' => 'Ana Presentes', 'box_model' => 'rigid_round_neck', 'lid_height_mm' => 70, 'neck_height_mm' => 12,
+            ]))->assertCreated()->json('data.id');
+
+        $ficha = $this->getJson("/api/quotes/{$id}/technical-sheet")->assertOk()
+            ->assertJsonPath('data.specification.dimensions_label', 'Medidas da base');
+
+        $this->assertContains('Colarinho — papelão', collect($ficha->json('data.cut_template.structure'))->pluck('name'));
+        $this->assertStringContainsString('deixa 12 mm dele à mostra', implode(' ', $ficha->json('data.cut_template.notes')));
     }
 }

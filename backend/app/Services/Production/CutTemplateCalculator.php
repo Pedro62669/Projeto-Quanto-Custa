@@ -299,11 +299,7 @@ final class CutTemplateCalculator
         ];
 
         if ($model->isMagnet()) {
-            $notas[] = sprintf(
-                'Embutir %d ímã(s) entre o cinza e o revestimento, na ponta da aba e no berço. '
-                .'CONFERIR A POLARIDADE antes de colar: invertido, o fecho repele em vez de prender.',
-                $model->suggestedMagnets(),
-            );
+            $notas[] = self::notaDoIma($model);
         }
 
         return [
@@ -322,6 +318,15 @@ final class CutTemplateCalculator
             ],
             'notes' => $notas,
         ];
+    }
+
+    public static function notaDoIma(BoxModel $model): string
+    {
+        return sprintf(
+            'Embutir %d ímã(s) entre o cinza e o revestimento, na ponta da aba e no berço. '
+            .'CONFERIR A POLARIDADE antes de colar: invertido, o fecho repele em vez de prender.',
+            $model->suggestedMagnets(),
+        );
     }
 
     /**

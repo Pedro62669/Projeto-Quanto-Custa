@@ -18,6 +18,7 @@ use App\Models\CostSetting;
 use App\Models\Material;
 use App\Models\Quote;
 use App\Services\Pricing\CompanyHourCalculator;
+use App\Services\Pricing\LiftOffLidPieces;
 use App\Services\Pricing\PricingEngine;
 use App\Services\Pricing\PricingInput;
 use App\Services\Pricing\PricingResult;
@@ -334,6 +335,8 @@ class QuoteController extends Controller
                 'neck_height_mm' => $modelo->isNeck()
                     ? ($data['neck_height_mm'] ?? null) : null,
 
+                'sheet_params' => $modelo->usesSheetPieces() ? ($data['sheet_params'] ?? null) : null,
+
                 'waste_percent' => $data['waste_percent'] ?? $material->default_waste_percent,
                 'production_minutes_per_unit' => $data['production_minutes_per_unit'] ?? 0,
                 'profit_margin_percent' => $data['profit_margin_percent'] ?? $settings->default_profit_margin_percent,
@@ -373,6 +376,10 @@ class QuoteController extends Controller
                      * que foi combinado.
                      */
                     'custom_parts' => $customParts,
+
+                    // De que material saiu cada linha de `breakdown.sheet_lines`,
+                    // com o valor da folha no dia. É o que a ficha técnica lê.
+                    'sheet_materials' => $bom['sheet_materials'],
                 ],
             ],
         ];
@@ -584,8 +591,67 @@ class QuoteController extends Controller
                 $bom['cradle'],
                 $this->resolveCustomParts($data['custom_parts'] ?? []),
                 $bom['collar_wrap_cost_per_m2'],
+                array_map(
+                    fn (?array $m) => $m['cost'] ?? null,
+                    $bom['sheet_materials'] = $this->resolveSheetMaterials($data, $material, $bom),
+                ),
             )
         );
+    }
+
+    /**
+     * O material de cada peça, nos modelos cobrados por folha.
+     *
+     * Sem escolha própria, o papelão usa o da caixa, os revestimentos usam o
+     * papel dela, e os do colarinho o forro dele, quando há. Null = peça sem material: a pessoa a tirou, ou a caixa não
+     * tem revestimento escolhido — e nada é cobrado por ela.
+     *
+     * As buscas são escopadas pelo TenantScope, como em resolveComponents().
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $bom  De resolveComponents().
+     * @return array<string, array{id: int, name: string, cost: array<string, mixed>}|null>
+     */
+    private function resolveSheetMaterials(array $data, Material $estrutura, array $bom): array
+    {
+        $chaves = BoxModel::from($data['box_model'] ?? BoxModel::Rsc->value)->sheetPieceKeys();
+
+        $escolhidos = $data['sheet_params']['materials'] ?? [];
+        $cache = [$estrutura->id => $estrutura];
+        $saida = [];
+
+        foreach ($chaves as $chave) {
+            $padrao = match (true) {
+                str_ends_with($chave, '_board') => $estrutura->id,
+                // Acetato não é papelão nem revestimento: só entra escolhido.
+                in_array($chave, LiftOffLidPieces::WITHOUT_DEFAULT_MATERIAL, true) => null,
+                str_starts_with($chave, 'collar_') => $bom['collar_wrap_material_id'] ?? $bom['wrap_material_id'],
+                default => $bom['wrap_material_id'],
+            };
+            $id = array_key_exists($chave, $escolhidos) ? $escolhidos[$chave] : $padrao;
+
+            if ($id === null) {
+                $saida[$chave] = null;
+
+                continue;
+            }
+
+            $m = $cache[$id] ??= Material::active()->findOrFail($id);
+
+            $saida[$chave] = [
+                'id' => $m->id,
+                'name' => $m->name,
+                'cost' => [
+                    'cost_per_m2' => $m->costPerSquareMeter(),
+                    'sheet_cost' => $m->costPerSheet(),
+                    'sheet_width_mm' => $m->sheet_width_mm !== null ? (float) $m->sheet_width_mm : null,
+                    'sheet_length_mm' => $m->sheet_length_mm !== null ? (float) $m->sheet_length_mm : null,
+                    'allow_rotation' => $m->grain_direction?->permiteRotacao() ?? true,
+                ],
+            ];
+        }
+
+        return $saida;
     }
 
     /**
@@ -739,6 +805,7 @@ class QuoteController extends Controller
             'wrap_cost_per_m2' => $wrapMaterial?->costPerSquareMeter(),
             'wrap_material_id' => $wrapMaterial?->id,
             'collar_wrap_cost_per_m2' => $collarWrapMaterial?->costPerSquareMeter(),
+            'collar_wrap_material_id' => $collarWrapMaterial?->id,
             'hardware' => $hardware,
             'cradle' => $this->resolveCradle($cradleMaterial, $data),
 

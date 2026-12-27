@@ -7,6 +7,8 @@
  * `lib/pricing/types.ts`; aqui ficam os do resto do sistema.
  */
 
+import type { SheetParams } from "@/lib/pricing/types";
+
 /* ── Sessão ─────────────────────────────────────────────────────────────── */
 
 export interface SessionUserPayload {
@@ -322,6 +324,9 @@ export interface QuoteListItem {
     lid_height_mm: number | null;
     collar_height_mm?: number | null;
     neck_height_mm?: number | null;
+    sheet_params?: SheetParams | null;
+    /** "Medidas internas" ou "Medidas da base": o que as três medidas são. */
+    dimensions_label?: string;
     cradle_type: string | null;
     cradle_rows: number | null;
     cradle_columns: number | null;
@@ -425,6 +430,7 @@ export interface TechnicalSheet {
   specification: {
     box_model: string;
     box_model_label: string;
+    dimensions_label?: string;
     width_mm: number;
     height_mm: number;
     depth_mm: number;

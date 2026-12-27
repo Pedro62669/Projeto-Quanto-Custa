@@ -86,9 +86,17 @@ final readonly class PricingResult
 
         /** Quanto do preço é mão de obra (%) — a outra metade da mesma pergunta. */
         public float $laborSharePercent,
+
+        /**
+         * A ficha de materiais peça a peça, nos modelos cobrados por folha.
+         * Vazia nos demais. Os custos já estão em `materialCost` e `wrapCost`.
+         *
+         * @var list<array<string, mixed>>
+         */
+        public array $sheetLines = [],
     ) {}
 
-    /** @return array<string, float|null> */
+    /** @return array<string, mixed> */
     public function toArray(): array
     {
         return [
@@ -121,6 +129,7 @@ final readonly class PricingResult
             'effective_margin_percent' => $this->effectiveMarginPercent,
             'material_share_percent' => $this->materialSharePercent,
             'labor_share_percent' => $this->laborSharePercent,
+            'sheet_lines' => $this->sheetLines,
         ];
     }
 }

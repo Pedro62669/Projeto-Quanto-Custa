@@ -63,6 +63,8 @@ class ExportPricingFixtures extends Command
                 hardware: $scenario['hardware'],
                 cradle: $scenario['cradle'],
                 customParts: $scenario['customParts'],
+                sheetParams: $scenario['sheetParams'],
+                pieceCosts: $scenario['pieceCosts'],
             );
 
             $cases[] = [
@@ -113,6 +115,10 @@ class ExportPricingFixtures extends Command
 
                     // Peças do modelo livre: já normalizadas, como a API entrega.
                     'custom_parts' => $scenario['customParts'],
+
+                    // Modelos por folha. Objeto, para o vazio não virar lista.
+                    'sheet_params' => (object) $scenario['sheetParams'],
+                    'piece_costs' => (object) $scenario['pieceCosts'],
                 ],
                 'expected' => $engine->calculate($input)->toArray(),
             ];
@@ -196,6 +202,10 @@ class ExportPricingFixtures extends Command
 
             // vazio = qualquer modelo com geometria; só o livre usa peças.
             'customParts' => $o['customParts'] ?? [],
+
+            // vazio = padrões do documento e materiais sem medida de folha.
+            'sheetParams' => $o['sheetParams'] ?? [],
+            'pieceCosts' => $o['pieceCosts'] ?? [],
         ];
 
         /** Uma peça do modelo livre, já normalizada como a API a entrega. */
@@ -215,7 +225,293 @@ class ExportPricingFixtures extends Command
             'quantity' => $quantity,
         ];
 
+        /** Um material com folha, como o controller o entrega ao motor. */
+        $folha = fn (float $valor, float $largura, float $comprimento, bool $gira = true) => [
+            'cost_per_m2' => $valor / ($largura * $comprimento / 1_000_000),
+            'sheet_cost' => $valor,
+            'sheet_width_mm' => $largura,
+            'sheet_length_mm' => $comprimento,
+            'allow_rotation' => $gira,
+        ];
+
+        $papelao = $folha(8.22, 800.0, 1000.0);
+        $papel = $folha(3.47, 660.0, 960.0);
+        $porFolha = [
+            'base_board' => $papelao, 'lid_board' => $papelao,
+            ...array_fill_keys([
+                'base_lining', 'base_side', 'base_side_1', 'base_side_2', 'base_side_3',
+                'base_bottom', 'base_single',
+                'lid_lining', 'lid_side', 'lid_side_1', 'lid_side_2', 'lid_side_3',
+                'lid_top', 'lid_single',
+            ], $papel),
+        ];
+
+        /** Tampa solta de 100 × 100 × 60, a do documento. */
+        $solta = fn (array $o = []) => $base([
+            'boxModel' => BoxModel::RigidTelescopic,
+            'widthMm' => 100.0, 'heightMm' => 60.0, 'depthMm' => 100.0,
+            'pieceCosts' => $porFolha,
+            ...$o,
+        ]);
+
+        $camurca = $folha(67.20, 1400.0, 1000.0);
+
+        /** Colarinho do documento: base 3, tampa 3, colarinho 4; lados desiguais. */
+        $colarinho = fn (array $params = [], array $o = []) => $base([
+            'boxModel' => BoxModel::RigidCollar,
+            'material' => ['thickness_mm' => 1.9],
+            'widthMm' => 137.5, 'heightMm' => 30.0, 'depthMm' => 102.3,
+            'lidHeightMm' => 32.0, 'collarHeightMm' => 40.0,
+            'sheetParams' => $params,
+            'pieceCosts' => [
+                ...$porFolha,
+                ...array_fill_keys(['collar_board', 'collar_long_board', 'collar_short_board'], $papelao),
+                ...array_fill_keys(['collar_lining', 'collar_side', 'collar_single', 'collar_strip'], $camurca),
+                'collar_acetate' => $folha(12.50, 600.0, 400.0),
+            ],
+            ...$o,
+        ]);
+
+        /** Ímã do documento, com lados desiguais e frações. */
+        $ima = fn (array $params = [], array $o = []) => $base([
+            'boxModel' => BoxModel::RigidMagnet,
+            'widthMm' => 200.5, 'heightMm' => 60.0, 'depthMm' => 150.3,
+            'sheetParams' => $params,
+            'pieceCosts' => [
+                ...$porFolha,
+                ...array_fill_keys([
+                    'cover_closure_board', 'cover_top_board', 'cover_spine_board',
+                    'cover_bottom_board', 'cover_front_board',
+                ], $papelao),
+                'cover_wrap' => $papel, 'cover_guard' => $camurca,
+            ],
+            ...$o,
+        ]);
+
+        /** Redonda do documento, com diâmetros desiguais para a oval. */
+        $redonda = fn (array $params = [], array $o = []) => $base([
+            'boxModel' => BoxModel::Tube,
+            'widthMm' => 137.3, 'heightMm' => 80.0, 'depthMm' => 98.7, 'lidHeightMm' => 30.0,
+            'sheetParams' => $params,
+            'pieceCosts' => [
+                ...array_fill_keys(['base_disc_board', 'base_wall_board', 'lid_disc_board', 'lid_wall_board'], $papelao),
+                ...array_fill_keys([
+                    'base_disc_lining', 'base_wall_lining', 'base_wall_wrap', 'base_disc_wrap',
+                    'lid_disc_lining', 'lid_wall_lining', 'lid_wall_wrap', 'lid_disc_wrap',
+                ], $papel),
+                'collar_board' => $papelao, 'collar_strip' => $camurca,
+                'collar_acetate' => $folha(12.50, 600.0, 400.0),
+            ],
+            ...$o,
+        ]);
+
+        /** Base 80, tampa 30, colarinho 90, como no exemplo do documento. */
+        $redondaColarinho = fn (array $params = [], array $o = []) => $redonda($params, [
+            'boxModel' => BoxModel::RigidRoundCollar, 'material' => ['thickness_mm' => 1.9], 'collarHeightMm' => 90.0, ...$o,
+        ]);
+
+        /** Dobrável do documento, com lados desiguais e frações. */
+        $dobravel = fn (array $params = [], array $o = []) => $base([
+            'boxModel' => BoxModel::RigidFoldable,
+            'widthMm' => 200.5, 'heightMm' => 60.0, 'depthMm' => 150.3,
+            'sheetParams' => $params,
+            'pieceCosts' => [
+                ...array_fill_keys([
+                    'fold_side_board', 'fold_flap_board', 'cover_closure_board', 'cover_top_board',
+                    'cover_spine_board', 'cover_bottom_board', 'cover_front_board',
+                ], $papelao),
+                ...array_fill_keys(['fold_side_wrap', 'fold_side_paper', 'cover_wrap'], $papel),
+                'cover_guard' => $camurca, 'fold_tape' => $folha(30.00, 200.0, 300.0),
+            ],
+            ...$o,
+        ]);
+
+        /** Cesta do documento, com lados desiguais e frações. */
+        $cesta = fn (array $params = [], array $o = []) => $solta([
+            'boxModel' => BoxModel::RigidBasket,
+            'widthMm' => 200.5, 'heightMm' => 60.0, 'depthMm' => 150.3,
+            'sheetParams' => $params,
+            ...$o,
+        ]);
+
         $scenarios = [
+            /* Cesta ou bandeja. */
+            'cesta' => $cesta(),
+            'cesta-corte-2-unico' => $cesta(['base_cut' => 2, 'base_wrap' => 'single']),
+            'cesta-acabamento-antes-do-corte' => $cesta(['base_lining_margin_mm' => 0, 'die_cut_margin_mm' => 4.5]),
+            'cesta-margens' => $cesta(['base_cut' => 2, 'base_lining_margin_mm' => 12.0, 'base_wrap_margin_mm' => 18.5, 'die_cut_margin_mm' => 3.0]),
+            'cesta-tira-dividida' => $cesta(['base_side_parts' => [
+                ['length' => 2, 'width' => 0, 'margin' => 1], ['length' => 0, 'width' => 2, 'margin' => 2],
+            ]]),
+            // A tampa informada precisa ser ignorada.
+            'cesta-sem-folha' => $cesta([], ['pieceCosts' => [], 'wrapCostPerM2' => 22.50, 'lidHeightMm' => 40.0]),
+            'cesta-alca-rebite-berco' => $cesta([], [
+                'cradle' => $this->cradle('foam', costPerUnit: 850.00),
+                'hardware' => [['cost_per_piece' => 1.35, 'quantity' => 2], ['cost_per_piece' => 0.08, 'quantity' => 4]],
+            ]),
+
+            /* Dobrável. */
+            'dobravel-papelao' => $dobravel(),
+            'dobravel-papel' => $dobravel(['fold_side' => 'paper']),
+            'dobravel-sem-fecho-inferior' => $dobravel(['fold_front_mm' => 0]),
+            'dobravel-rasa' => $dobravel([], ['heightMm' => 22.0]),
+            'dobravel-medidas' => $dobravel([
+                'fold_closure_mm' => 42.5, 'fold_front_mm' => 21.0, 'fold_flap_mm' => 47.5,
+                'fold_extra_top_mm' => 7.5, 'fold_extra_bottom_mm' => 3.0, 'fold_wrap_margin_mm' => 18.0,
+                'fold_gap_mm' => 6.0, 'fold_guard_reduction_mm' => 8.0, 'fold_side_extra_mm' => 3.5,
+                'fold_flap_gap_mm' => 2.5, 'fold_side_wrap_margin_mm' => 12.0,
+            ]),
+            'dobravel-sem-folha-nem-fita' => $dobravel([], ['pieceCosts' => [], 'wrapCostPerM2' => 22.50]),
+            'dobravel-berco-ferragem' => $dobravel([], [
+                'cradle' => $this->cradle('foam', costPerUnit: 850.00),
+                'hardware' => [['cost_per_piece' => 0.42, 'quantity' => 4]],
+            ]),
+
+            /* Redonda e oval com colarinho, por folha. */
+            'redonda-colarinho-folha' => $redondaColarinho(),
+            'redonda-colarinho-folha-teto' => $redondaColarinho(['round_collar_thickness_mm' => 2.7], ['collarHeightMm' => null]),
+            'redonda-colarinho-folha-acetato' => $redondaColarinho(['collar_type' => 'acetate', 'round_collar_thickness_mm' => 9.0]),
+            'oval-colarinho-folha' => $redondaColarinho(['round_shape' => 'oval', 'round_wrap_overlap_mm' => 23.0]),
+            'oval-colarinho-folha-acetato' => $redondaColarinho(['round_shape' => 'oval', 'collar_type' => 'acetate']),
+            'redonda-colarinho-folha-berco' => $redondaColarinho([], ['cradle' => $this->cradle('foam', costPerUnit: 850.00)]),
+            'oval-colarinho-acetato-berco' => $redondaColarinho(
+                ['round_shape' => 'oval', 'collar_type' => 'acetate'], ['cradle' => $this->cradle('foam', costPerUnit: 850.00)],
+            ),
+
+            /* Com pescoço: a altura do colarinho pedida precisa ser ignorada. */
+            'redonda-pescoco-folha' => $redondaColarinho([], ['boxModel' => BoxModel::RigidRoundNeck]),
+            'redonda-pescoco-folha-faixa' => $redondaColarinho([], ['boxModel' => BoxModel::RigidRoundNeck, 'neckHeightMm' => 12.5]),
+            'oval-pescoco-folha-acetato' => $redondaColarinho(
+                ['round_shape' => 'oval', 'collar_type' => 'acetate'], ['boxModel' => BoxModel::RigidRoundNeck, 'neckHeightMm' => 20.0],
+            ),
+            'redonda-pescoco-folha-berco' => $redondaColarinho([], [
+                'boxModel' => BoxModel::RigidRoundNeck, 'cradle' => $this->cradle('foam', costPerUnit: 850.00),
+            ]),
+
+            /* Redonda e oval por folha. */
+            'redonda-folha' => $redonda(),
+            'redonda-folha-dobro' => $redonda(['round_lid_fold_count' => 2, 'round_base_fold_count' => 2]),
+            'oval-folha' => $redonda(['round_shape' => 'oval']),
+            'oval-folha-margens' => $redonda([
+                'round_shape' => 'oval', 'round_lid_fold_mm' => 12.5, 'round_base_fold_mm' => 17.0,
+                'round_lid_disc_margin_mm' => 21.0, 'round_base_disc_margin_mm' => 13.0,
+                'round_disc_cut_margin_mm' => 4.0, 'round_board_overlap_mm' => 6.0, 'round_wrap_overlap_mm' => 23.0,
+            ], ['lidWidthMm' => 145.0, 'lidDepthMm' => 107.7]),
+            'redonda-folha-berco' => $redonda([], ['cradle' => $this->cradle('foam', costPerUnit: 850.00)]),
+            'oval-folha-berco' => $redonda(['round_shape' => 'oval'], ['cradle' => $this->cradle('foam', costPerUnit: 850.00)]),
+
+            /* Ímã por folha: as três tampas, os dois revestimentos da base e cada medida. */
+            'ima-folha-4-partes' => $ima(),
+            'ima-folha-3-partes' => $ima(['cover_parts' => 3]),
+            'ima-folha-3-partes-unico' => $ima(['cover_parts' => 3, 'base_wrap' => 'single', 'base_cut' => 2]),
+            // Nas outras tampas o revestimento único não existe: é ignorado.
+            'ima-folha-5-partes' => $ima(['cover_parts' => 5, 'base_wrap' => 'single']),
+            'ima-folha-medidas' => $ima([
+                'cover_parts' => 5, 'cover_closure_mm' => 42.5, 'cover_front_mm' => 21.0, 'cover_spine_mm' => 57.5,
+                'cover_extra_length_mm' => 11.0, 'cover_extra_top_mm' => 7.5, 'cover_extra_bottom_mm' => 10.0,
+                'cover_wrap_margin_mm' => 18.0, 'cover_gap_mm' => 6.0, 'cover_guard_reduction_mm' => 8.0,
+            ]),
+            'ima-folha-raso' => $ima(['cover_parts' => 5], ['heightMm' => 22.0]),
+            'ima-folha-tira-dividida' => $ima(['base_side_parts' => [
+                ['length' => 1, 'width' => 1, 'margin' => 1], ['length' => 1, 'width' => 1, 'margin' => 1],
+            ]]),
+            'ima-folha-berco' => $ima([], [
+                'cradle' => $this->cradle('foam', costPerUnit: 850.00),
+                'hardware' => [['cost_per_piece' => 0.42, 'quantity' => 4]],
+            ]),
+
+            /* Colarinho por folha: os três tipos, e cada fórmula que o documento bifurca. */
+            'colarinho-folha' => $colarinho(),
+            'colarinho-folha-interno-externo' => $colarinho(['collar_wrap' => 'split']),
+            'colarinho-folha-interno-margem-zero' => $colarinho([
+                'collar_wrap' => 'split', 'base_lining_margin_mm' => 0.0, 'die_cut_margin_mm' => 3.0,
+            ]),
+            'colarinho-folha-corte-2' => $colarinho([
+                'collar_wrap' => 'split', 'collar_cut' => 2, 'base_cut' => 2, 'lid_cut' => 2,
+            ]),
+            'colarinho-folha-laterais' => $colarinho(['collar_type' => 'sides', 'collar_wrap_margin_mm' => 22.0]),
+            'colarinho-folha-acetato' => $colarinho(['collar_type' => 'acetate']),
+            'colarinho-folha-medidas' => $colarinho(['collar_length_mm' => 125.0, 'collar_width_mm' => 90.5]),
+            'colarinho-folha-reducao' => $colarinho(['collar_reduction_mm' => 9.5]),
+            /* Pescoço por folha: sugerido, pedido, e nos outros dois tipos. */
+            'pescoco-folha' => $colarinho([], ['boxModel' => BoxModel::RigidNeck, 'collarHeightMm' => null]),
+            'pescoco-folha-pedido' => $colarinho(['collar_wrap' => 'split'], [
+                'boxModel' => BoxModel::RigidNeck, 'neckHeightMm' => 12.5,
+            ]),
+            'pescoco-folha-acetato' => $colarinho(['collar_type' => 'acetate'], [
+                'boxModel' => BoxModel::RigidNeck, 'neckHeightMm' => 8.0,
+            ]),
+            'pescoco-folha-berco' => $colarinho([], [
+                'boxModel' => BoxModel::RigidNeck, 'neckHeightMm' => 20.0,
+                'cradle' => $this->cradle('foam', costPerUnit: 850.00),
+            ]),
+            // Sem altura e sem material próprio, com berço no vão que sobra.
+            'colarinho-folha-automatico' => $colarinho([], ['collarHeightMm' => null, 'lidHeightMm' => null]),
+            'colarinho-acetato-sem-material' => $colarinho(['collar_type' => 'acetate'], [
+                'pieceCosts' => [], 'wrapCostPerM2' => 22.50, 'collarWrapCostPerM2' => 48.00,
+            ]),
+            'colarinho-com-berco' => $colarinho([], ['cradle' => $this->cradle('foam', costPerUnit: 850.00)]),
+            'colarinho-laterais-com-berco' => $colarinho(['collar_type' => 'sides'], [
+                'cradle' => $this->cradle('foam', costPerUnit: 850.00),
+            ]),
+            /*
+             * Tampa solta por folha. Cada caso muda uma chave da ficha; os
+             * irregulares existem para as peças que a caixa quadrada esconde,
+             * já que nela trocar largura por comprimento não muda nada.
+             */
+            'solta-por-folha' => $solta(),
+            'solta-irregular' => $solta(['widthMm' => 237.5, 'heightMm' => 81.3, 'depthMm' => 142.7]),
+            'solta-corte-2' => $solta([
+                'widthMm' => 237.5, 'depthMm' => 142.7,
+                'sheetParams' => ['base_cut' => 2, 'lid_cut' => 2],
+            ]),
+            'solta-revestimento-unico' => $solta([
+                'widthMm' => 237.5, 'depthMm' => 142.7,
+                'sheetParams' => ['base_wrap' => 'single', 'lid_wrap' => 'single'],
+            ]),
+            'solta-margens' => $solta(['sheetParams' => [
+                'base_lining_margin_mm' => 12.5, 'lid_lining_margin_mm' => 7.0,
+                'base_wrap_margin_mm' => 18.0, 'lid_wrap_margin_mm' => 22.0,
+                'die_cut_margin_mm' => 4.0,
+            ]]),
+            'solta-margem-zero' => $solta(['sheetParams' => [
+                'base_lining_margin_mm' => 0.0, 'lid_lining_margin_mm' => 0.0,
+                'die_cut_margin_mm' => 3.0,
+            ]]),
+            'solta-tampa-manual' => $solta(['lidWidthMm' => 108.0, 'lidHeightMm' => 25.0]),
+            'solta-peca-retirada' => $solta(['pieceCosts' => [
+                ...$porFolha, 'base_lining' => null, 'lid_lining' => null,
+            ]]),
+            'solta-fibra-travada' => $solta([
+                'widthMm' => 180.0, 'depthMm' => 130.0,
+                'pieceCosts' => [
+                    ...$porFolha,
+                    'base_board' => $folha(8.22, 800.0, 1000.0, false),
+                    'base_side' => $folha(3.47, 660.0, 960.0, false),
+                ],
+            ]),
+            'solta-nao-cabe' => $solta(['widthMm' => 900.0, 'depthMm' => 700.0]),
+            // A tira lateral dividida, com partes desiguais e uma vazia no meio.
+            'solta-lateral-dividida' => $solta([
+                'widthMm' => 337.5, 'depthMm' => 242.7,
+                'sheetParams' => [
+                    'base_side_parts' => [
+                        ['length' => 1, 'width' => 1, 'margin' => 1],
+                        ['length' => 1, 'width' => 1, 'margin' => 1],
+                    ],
+                    'lid_side_parts' => [
+                        ['length' => 2, 'width' => 0, 'margin' => 1],
+                        ['length' => 0, 'width' => 0, 'margin' => 0],
+                        ['length' => 0, 'width' => 2, 'margin' => 2],
+                    ],
+                ],
+            ]),
+            // Só parte dos materiais tem folha: as duas contas na mesma caixa.
+            'solta-folha-mista' => $solta([
+                'wrapCostPerM2' => 22.50,
+                'pieceCosts' => ['base_board' => $papelao, 'lid_board' => $papelao],
+            ]),
+            'solta-lote-e-perda' => $solta(['quantity' => 1750, 'wastePercent' => 45.0]),
             'rsc-padrao' => $base(),
             'modo-margin' => $base(['pricingMode' => 'margin']),
 
@@ -296,7 +592,7 @@ class ExportPricingFixtures extends Command
             'colarinho-baixo' => $base([
                 'boxModel' => BoxModel::RigidCollar,
                 'wrapCostPerM2' => 22.50,
-                'collarHeightMm' => 150.0,
+                'collarHeightMm' => 230.0,
             ]),
 
             /*
@@ -343,7 +639,7 @@ class ExportPricingFixtures extends Command
                 'wrapCostPerM2' => 22.50,
                 'collarWrapCostPerM2' => 48.00,
                 'widthMm' => 150.0, 'heightMm' => 120.0, 'depthMm' => 150.0,
-                'collarHeightMm' => 90.0,
+                'collarHeightMm' => 150.0,
             ]),
             'redonda-pescoco' => $base([
                 'boxModel' => BoxModel::RigidRoundNeck,

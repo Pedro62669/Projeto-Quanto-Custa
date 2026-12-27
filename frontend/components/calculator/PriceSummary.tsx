@@ -20,6 +20,7 @@ import {
   selectIsFreeModel,
 } from "@/store/useQuoteStore";
 import { isCylindrical } from "@/lib/pricing/engine";
+import { isOval } from "@/lib/pricing/round-box";
 import { formatCurrency } from "@/lib/rotulos";
 import type { PricingBreakdown } from "@/lib/pricing/types";
 
@@ -51,7 +52,7 @@ export function PriceSummary() {
       error: s.error,
       isEngineStale: s.isEngineStale,
       quantity: s.spec.quantity,
-      cilindrico: isCylindrical(s.spec.box_model),
+      cilindrico: isCylindrical(s.spec.box_model) && !isOval(s.spec.box_model, s.spec.sheet_params),
       modeloLivre: selectIsFreeModel(s),
 
       // Peças distintas × quantidade de cada uma: é o que a bancada vai cortar
@@ -61,6 +62,9 @@ export function PriceSummary() {
   );
 
   if (!result) return <PriceSummarySkeleton />;
+
+  // Modelo cobrado por folha: também são várias chapas, e não um plano só.
+  const pecasDaFicha = (result.sheet_lines ?? []).filter((l) => l.priced).length;
 
   const money = (value: number, digits = 2) => formatCurrency(value, currency, digits);
 
@@ -203,6 +207,12 @@ export function PriceSummary() {
               value={`${totalDePecas}`}
               hint="Somadas as quantidades de cada linha. Cada peça consome a área que foi medida, com a perda do próprio material."
             />
+          ) : pecasDaFicha > 0 ? (
+            <CostLine
+              label="Peças por caixa"
+              value={`${pecasDaFicha}`}
+              hint="Cada peça paga a parte da folha que ela gasta. A lista está em Peças e folhas."
+            />
           ) : (
             <CostLine
               label="Plano de corte"
@@ -252,7 +262,11 @@ export function PriceSummary() {
           <CostLine
             label={modeloLivre ? "Estrutura no lote" : "Área total"}
             value={`${result.area_m2_total.toFixed(2)} m²`}
-            hint="Inclui o percentual de desperdício e a quantidade do pedido."
+            hint={
+              pecasDaFicha > 0
+                ? "Papelão cobrado no pedido, já com a sobra de cada folha."
+                : "Inclui o percentual de desperdício e a quantidade do pedido."
+            }
           />
         </CardContent>
       </Card>

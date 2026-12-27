@@ -85,6 +85,9 @@ final class BlankCalculator
 
     private const MM2_PER_M2 = 1_000_000.0;
 
+    /** Quanto a tampa solta passa da base, em mm: K7 do documento 3.8.1.3. */
+    private const LIFT_OFF_LID_EXTRA_MM = 5.0;
+
     /**
      * Pescoço sugerido, em fração da altura informada.
      *
@@ -272,6 +275,24 @@ final class BlankCalculator
          * A caixa fechada tem o vão mais TRÊS espessuras: o fundo da base, o
          * fundo do colarinho e o teto da tampa.
          */
+        /*
+         * Tampa solta: o acréscimo é o K7 do documento 3.8.1.3, 0,5 cm sobre a
+         * base, e não a folga calculada pela espessura.
+         */
+        if ($model === BoxModel::RigidTelescopic || $model === BoxModel::Tube) {
+            $folga = self::LIFT_OFF_LID_EXTRA_MM;
+        }
+
+        // A redonda pode ser oval. Na redonda quem iguala os dois eixos é o motor.
+        if ($model === BoxModel::Tube) {
+            $depthBase = $depthMm;
+        }
+
+        // Com colarinho, a tampa tem a seção da base; a altura sugerida também.
+        if ($model->measuresBase()) {
+            return ['width' => $widthMm, 'depth' => $depthMm, 'height' => $heightMm];
+        }
+
         $altura = match (true) {
             $model->isNeck() => ($heightMm + 3 * $t - self::NECK_HEIGHT_RATIO * $heightMm) / 2,
             $model->isCollar() => ($heightMm + 3 * $t) / 2,
@@ -305,6 +326,11 @@ final class BlankCalculator
 
         if ($default === null) {
             return null;
+        }
+
+        // A seção não é escolha: é a mesma da base.
+        if ($model->measuresBase()) {
+            return [...$default, 'height' => $overrides['height'] ?? $default['height']];
         }
 
         return [

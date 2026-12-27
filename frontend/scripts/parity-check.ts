@@ -29,6 +29,8 @@ import type {
 } from "../lib/pricing/types";
 import fixtures from "../lib/pricing/__fixtures__/parity.json";
 import hourFixtures from "../lib/pricing/__fixtures__/company-hour.json";
+import sheetFixtures from "../lib/pricing/__fixtures__/sheet-yield.json";
+import { sheetLine, type SheetLine, type SheetLineInput } from "../lib/pricing/sheet-yield";
 
 interface ParityCase {
   name: string;
@@ -114,8 +116,19 @@ function run(): number {
 
     const diffs: string[] = [];
 
-    for (const [field, expectedValue] of Object.entries(testCase.expected)) {
-      const actualValue = actual[field as keyof PricingBreakdown];
+    // Achatado, porque `sheet_lines` é uma lista: subtrair dois arrays dá NaN,
+    // que não passa da tolerância, e a divergência passaria em silêncio.
+    const esperado = flatten(testCase.expected);
+    const obtido = flatten(actual);
+
+    for (const path of obtido.keys()) {
+      if (path.startsWith("sheet_lines") && !esperado.has(path)) {
+        diffs.push(`    ${path}: só existe no TS`);
+      }
+    }
+
+    for (const [field, expectedValue] of esperado) {
+      const actualValue = obtido.get(field);
       comparisons++;
 
       /**
@@ -126,7 +139,8 @@ function run(): number {
        * Uma divergência null/número passaria despercebida se o comparador
        * fosse só aritmético.
        */
-      const umEhNulo = actualValue === null || expectedValue === null;
+      const umEhNulo =
+        typeof actualValue !== "number" || typeof expectedValue !== "number";
 
       const divergiu = umEhNulo
         ? actualValue !== expectedValue
@@ -276,10 +290,67 @@ function runCompanyHour(): number {
   return 0;
 }
 
-// Os dois rodam SEMPRE, mesmo com o primeiro falhando: ver as duas listas de
+/* ────────────────────────────────────────────────────────────────────────────
+ * Custo por folha
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+function runSheetYield(): number {
+  const data = sheetFixtures as unknown as {
+    engine_version: string;
+    cases: { name: string; input: SheetLineInput; expected: SheetLine }[];
+  };
+
+  if (data.engine_version !== ENGINE_VERSION) {
+    console.error(
+      `${RED}✗ Versões divergentes (folha):${RESET} fixture=${data.engine_version} ` +
+        `motor TS=${ENGINE_VERSION}\n` +
+        `  Regenere com: php artisan pricing:export-sheet-fixtures`,
+    );
+    return 1;
+  }
+
+  let failures = 0;
+  let comparisons = 0;
+
+  for (const testCase of data.cases) {
+    const obtido = flatten(sheetLine(testCase.input));
+    const diffs: string[] = [];
+
+    for (const [path, esperado] of flatten(testCase.expected)) {
+      comparisons++;
+      if (obtido.get(path) !== esperado) {
+        diffs.push(`    ${path}: PHP=${esperado}  TS=${obtido.get(path)}`);
+      }
+    }
+
+    if (diffs.length > 0) {
+      failures++;
+      console.error(`${RED}✗ folha/${testCase.name}${RESET}`);
+      diffs.forEach((d) => console.error(d));
+    } else {
+      console.log(`${GREEN}✓${RESET} folha/${testCase.name}`);
+    }
+  }
+
+  console.log(
+    `\n${DIM}${data.cases.length} casos de folha · ${comparisons} campos comparados${RESET}`,
+  );
+
+  if (failures > 0) {
+    console.error(`\n${RED}Paridade do custo por folha quebrada em ${failures} caso(s).${RESET}`);
+    return 1;
+  }
+
+  console.log(`${GREEN}Paridade do custo por folha confirmada.${RESET}`);
+  return 0;
+}
+
+// Todos rodam SEMPRE, mesmo com o primeiro falhando: ver todas as listas de
 // divergência de uma vez economiza um ciclo inteiro de correção.
 const falhouPreco = run();
 console.log("");
 const falhouHora = runCompanyHour();
+console.log("");
+const falhouFolha = runSheetYield();
 
-process.exit(falhouPreco || falhouHora);
+process.exit(falhouPreco || falhouHora || falhouFolha);

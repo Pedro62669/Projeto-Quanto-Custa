@@ -83,7 +83,7 @@ export default function FichaTecnicaPage() {
 
       {/* ── A caixa ──────────────────────────────────────────────────────── */}
       <section className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-4">
-        <Dado rotulo="Medidas internas">
+        <Dado rotulo={f.specification.dimensions_label ?? "Medidas internas"}>
           {f.specification.width_mm} × {f.specification.height_mm} ×{" "}
           {f.specification.depth_mm} mm
         </Dado>

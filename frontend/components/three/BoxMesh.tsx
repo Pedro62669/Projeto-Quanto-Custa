@@ -12,18 +12,19 @@ import {
 import { useFrame, useThree } from "@react-three/fiber";
 import { Edges, useTexture } from "@react-three/drei";
 import * as THREE from "three";
-import type { BoxModel } from "@/lib/pricing/types";
+import type { BoxModel, SheetParams } from "@/lib/pricing/types";
+import { neckHeight } from "@/lib/pricing/collar-box";
+import { foldableMeasures } from "@/lib/pricing/foldable-box";
+import { magnetCover } from "@/lib/pricing/magnet-box";
+import { isOval } from "@/lib/pricing/round-box";
 import {
   resolveLidDimensions,
   isCylindrical,
   hasSeparateLid,
   isBook,
   bookLayout,
-  collarLayout,
-  defaultLidDimensions,
   isCollar,
   isNeck,
-  type AlturasDoColarinho,
   suggestedMagnets,
   type CollarLayout,
   type LidDimensions,
@@ -133,6 +134,9 @@ export interface BoxMeshProps extends BoxDimensions {
 
   /** Altura do pescoço à mostra (mm), na caixa com pescoço; null = sugerida. */
   neckHeightMm?: number | null;
+
+  /** As escolhas da ficha por folha: na caixa ímã, as partes da tampa. */
+  sheetParams?: SheetParams | null;
 }
 
 /**
@@ -178,6 +182,9 @@ const APERTURAS: Record<BoxModel, { topo: boolean; fundo: boolean }> = {
   rigid_magnet: { topo: true, fundo: false },
   rigid_magnet_side: { topo: true, fundo: false },
   rigid_magnet_wrap: { topo: true, fundo: false },
+  rigid_foldable: { topo: true, fundo: false },
+  // Cesta ou bandeja: os painéis parados bastam. A alça não é desenhada.
+  rigid_basket: { topo: true, fundo: false },
   /*
    * Modelo livre: não há caixa a desenhar.
    *
@@ -350,6 +357,69 @@ const LIVRO_ALCANCE = {
   recua: Math.abs(Math.cos(LIVRO_GIRO_ABERTO)),
 };
 
+/** A geometria da capa, mais o que só a caixa ímã por folha tem. */
+type LivroMm = ReturnType<typeof bookLayout> & {
+  /** Fecho inferior (KF2), em pé na frente da base; zero = não tem. */
+  fechoInferior: number;
+  /** Falso na tampa de 3 partes: a base fica com o fundo à mostra. */
+  temContracapa: boolean;
+  /** Aba das laterais da dobrável, que não tem berço; zero nas outras. */
+  abaDaLateral: number;
+};
+
+/**
+ * As medidas da capa que o preço usou.
+ *
+ * Na caixa ímã elas vêm da ficha por folha. A lombada do desenho segue a da
+ * caixa montada, senão a tampa atravessaria a base; e o fecho não passa do chão.
+ */
+function livroMm(
+  modelo: BoxModel,
+  w: number,
+  h: number,
+  d: number,
+  t: number,
+  params?: SheetParams | null,
+): LivroMm {
+  const l = { ...bookLayout(modelo, w, h, d, t), fechoInferior: 0, temContracapa: true, abaDaLateral: 0 };
+
+  if (modelo === "rigid_foldable") {
+    const m = foldableMeasures(h, d, params);
+
+    return {
+      ...l,
+      capaW: w,
+      capaD: d + (params?.fold_extra_top_mm ?? 0),
+      lombada: h,
+      bercoW: w,
+      bercoD: d,
+      bercoH: h,
+      magnetFlap: Math.min(m.closure, h),
+      fechoInferior: Math.min(m.front, h),
+      // As abas de um mesmo lado se encontram no meio, no máximo.
+      abaDaLateral: Math.max(Math.min(m.flap, w / 2), 1),
+    };
+  }
+
+  if (modelo !== "rigid_magnet") return l;
+
+  // Sem a lombada digitada: uma recusada pelo motor não pode derrubar a cena.
+  const c = magnetCover(w, h, d, {
+    ...params,
+    cover_spine_mm: null,
+    cover_guard_reduction_mm: 0,
+  });
+
+  return {
+    ...l,
+    capaW: Math.max(c.length, l.bercoW),
+    capaD: Math.max(c.top, l.bercoD),
+    magnetFlap: Math.min(c.closure, l.lombada),
+    fechoInferior: Math.min(c.front, l.lombada),
+    temContracapa: c.bottom > 0,
+  };
+}
+
 /**
  * A caixa que envolve o livro ABERTO, em mm.
  *
@@ -360,7 +430,7 @@ const LIVRO_ALCANCE = {
  * espaço que não ocupava. Era por isso que a família livro aparecia pequena no
  * meio do quadro enquanto os outros modelos o preenchiam.
  */
-function livroEnvelopeMm(l: ReturnType<typeof bookLayout>, espessuraMm: number) {
+function livroEnvelopeMm(l: LivroMm, espessuraMm: number) {
   const braco = l.capaD + l.aba + l.magnetFlap;
 
   return {
@@ -417,7 +487,7 @@ function envelopeAbertoMm(props: BoxMeshProps): { w: number; h: number; d: numbe
     const espessura = props.thicknessMm ?? 0;
 
     return livroEnvelopeMm(
-      bookLayout(modelo, props.widthMm, props.heightMm, props.depthMm, espessura),
+      livroMm(modelo, props.widthMm, props.heightMm, props.depthMm, espessura, props.sheetParams),
       espessura,
     );
   }
@@ -439,7 +509,7 @@ function envelopeAbertoMm(props: BoxMeshProps): { w: number; h: number; d: numbe
   return {
     w: props.widthMm,
     h: assemblyHeightMm(props),
-    d: isCylindrical(modelo) ? props.widthMm : props.depthMm,
+    d: isCylindrical(modelo) && !isOval(modelo, props.sheetParams) ? props.widthMm : props.depthMm,
   };
 }
 
@@ -699,6 +769,7 @@ function LivroMesh({
   heightMm,
   depthMm,
   espessuraMm,
+  sheetParams,
   abertura,
   material,
   showEdges,
@@ -708,11 +779,12 @@ function LivroMesh({
   heightMm: number;
   depthMm: number;
   espessuraMm: number;
+  sheetParams?: SheetParams | null;
   abertura: number;
   material: ReactNode;
   showEdges: boolean;
 }) {
-  const l = bookLayout(boxModel, widthMm, heightMm, depthMm, espessuraMm);
+  const l = livroMm(boxModel, widthMm, heightMm, depthMm, espessuraMm, sheetParams);
 
   /*
    * O enquadramento usa a capa ABERTA, não a caixa fechada.
@@ -875,12 +947,27 @@ function LivroMesh({
   return (
     // A envolvente sobe uma espessura: é o vão por onde o lance de baixo da
     // aba passa entre o fundo e o chão.
-    <group position={[0, t / 2 + (abaSob > 0 ? t : 0), 0]}>
+    // Sem contracapa é a base que apoia no chão, uma espessura mais baixa.
+    <group position={[0, l.temContracapa ? t / 2 + (abaSob > 0 ? t : 0) : -t / 2, 0]}>
       {/* ── Contracapa: o painel que apoia no chão ─────────────────────── */}
-      {painel(capaW, t, capaD, 0, 0, 0, "contracapa")}
+      {l.temContracapa && painel(capaW, t, capaD, 0, 0, 0, "contracapa")}
 
       {/* ── Lombada: em pé na borda traseira, unindo as duas capas ─────── */}
-      {painel(capaW, lombada, t, 0, lombada / 2, zLombada, "lombada")}
+      {l.temContracapa
+        ? painel(capaW, lombada, t, 0, lombada / 2, zLombada, "lombada")
+        : painel(capaW, lombada - t / 2, t, 0, lombada / 2 + t / 4, zLombada, "lombada")}
+
+      {/* ── Fecho inferior: em pé na frente, por onde o de cima encosta ── */}
+      {l.fechoInferior > 0 &&
+        painel(
+          capaW,
+          l.fechoInferior * fator,
+          t,
+          0,
+          (l.fechoInferior * fator) / 2,
+          capaD / 2 + t / 2,
+          "fecho-inferior",
+        )}
 
       {/*
        * ── Tampa: gira em torno do topo da lombada ──────────────────────
@@ -931,7 +1018,49 @@ function LivroMesh({
         )}
       </group>
 
+      {/*
+       * ── Dobrável: duas laterais, cada uma com uma aba em cada ponta ───
+       *
+       * Não há berço. As abas colam por dentro da lombada e do fecho inferior;
+       * a capa é a frente, o fundo e as costas da caixa.
+       */}
+      {l.abaDaLateral > 0 &&
+        [-1, 1].map((lado) => {
+          const aba = l.abaDaLateral * fator;
+          // Uma espessura abaixo da tampa, para as faces não coincidirem.
+          const alto = Math.max(lombada - t, t);
+          // E uma atrás do fecho superior, que desce por fora das abas da frente.
+          const fundo = -bercoD / 2;
+          const frente = bercoD / 2 - 1.1 * t;
+
+          return (
+            <group key={lado} position={[0, t / 2 + alto / 2, 0]}>
+              {painel(
+                t,
+                alto,
+                frente - fundo,
+                (lado * (bercoW - t)) / 2,
+                0,
+                (frente + fundo) / 2,
+                "lateral",
+              )}
+              {[fundo + t / 2, frente - t / 2].map((z, ponta) =>
+                painel(
+                  aba,
+                  alto,
+                  t,
+                  lado * (bercoW / 2 - t - aba / 2),
+                  0,
+                  z,
+                  `aba-${ponta}`,
+                ),
+              )}
+            </group>
+          );
+        })}
+
       {/* ── Berço: bandeja de quatro paredes colada sobre a contracapa ─── */}
+      {l.abaDaLateral === 0 && (
       <group position={[0, t / 2, 0]}>
         {painel(bercoW, t, bercoD, 0, t / 2, 0, "berco-fundo")}
         {painel(t, bercoH, bercoD, -(bercoW - t) / 2, t + bercoH / 2, 0, "berco-esq")}
@@ -939,6 +1068,7 @@ function LivroMesh({
         {painel(bercoW - 2 * t, bercoH, t, 0, t + bercoH / 2, (bercoD - t) / 2, "berco-frente")}
         {painel(bercoW - 2 * t, bercoH, t, 0, t + bercoH / 2, -(bercoD - t) / 2, "berco-tras")}
       </group>
+      )}
     </group>
   );
 }
@@ -1070,11 +1200,9 @@ function GavetaMesh({
 /**
  * Geometria da família do colarinho para o desenho, em mm.
  *
- * Sai de `collarLayout()`, a mesma do preço. A diferença é que o desenho não
- * pode recusar: enquanto o usuário digita, as alturas passam por combinações
- * que o motor rejeita (e a tela já mostra o erro). Aqui elas voltam às
- * sugeridas, para a caixa continuar na tela em vez de sumir no meio da
- * digitação.
+ * O desenho não pode recusar: enquanto o usuário digita, as alturas passam por
+ * combinações que o motor rejeita (e a tela já mostra o erro). O colarinho alto
+ * demais para no teto, para a caixa continuar na tela.
  */
 function geometriaDoColarinho(props: BoxMeshProps): {
   layout: CollarLayout;
@@ -1083,7 +1211,6 @@ function geometriaDoColarinho(props: BoxMeshProps): {
 } {
   const modelo = props.boxModel ?? "rigid_collar";
   const t = props.thicknessMm ?? 0;
-  const sugerida = defaultLidDimensions(modelo, props.widthMm, props.heightMm, props.depthMm, t)!;
 
   const pedida = resolveLidDimensions(modelo, props.widthMm, props.heightMm, props.depthMm, t, {
     lid_width_mm: props.lidWidthMm,
@@ -1091,19 +1218,28 @@ function geometriaDoColarinho(props: BoxMeshProps): {
     lid_height_mm: props.lidHeightMm,
   })!;
 
-  const alturas = {
-    collar_height_mm: isCollar(modelo) && !isNeck(modelo) ? props.collarHeightMm : null,
-    neck_height_mm: isNeck(modelo) ? props.neckHeightMm : null,
+  /*
+   * As medidas são as da BASE: as seções vêm direto delas. A redução do
+   * colarinho não muda o desenho — a folga lá é desenhada em proporção à
+   * espessura.
+   */
+  const neckH = isNeck(modelo) ? neckHeight(props.heightMm, pedida.heightMm, props.neckHeightMm) : 0;
+  const teto = Math.max(props.heightMm + pedida.heightMm + neckH - 2 * t, 1);
+  const pedidaDoColarinho = isNeck(modelo) ? null : props.collarHeightMm;
+
+  return {
+    layout: {
+      collarW: Math.max(props.widthMm - 5, 1),
+      collarD: Math.max(props.depthMm - 5, 1),
+      collarH: Math.min(pedidaDoColarinho ?? teto, teto),
+      baseW: props.widthMm,
+      baseD: props.depthMm,
+      baseH: props.heightMm,
+      neckH,
+    },
+    lid: pedida,
+    t,
   };
-
-  const tenta = (lid: LidDimensions, a: AlturasDoColarinho) =>
-    collarLayout(modelo, props.widthMm, props.heightMm, props.depthMm, t, lid, a);
-
-  try {
-    return { layout: tenta(pedida, alturas), lid: pedida, t };
-  } catch {
-    return { layout: tenta(sugerida, {}), lid: sugerida, t };
-  }
 }
 
 /**
@@ -1253,6 +1389,7 @@ function ColarinhoMesh({
  */
 function ColarinhoRedondoMesh({
   geometria,
+  diametroMenorMm,
   heightMm,
   abertura,
   colorHex,
@@ -1261,6 +1398,8 @@ function ColarinhoRedondoMesh({
   showEdges,
 }: {
   geometria: ReturnType<typeof geometriaDoColarinho>;
+  /** Null na redonda. */
+  diametroMenorMm: number | null;
   heightMm: number;
   abertura: number;
   colorHex: string;
@@ -1269,6 +1408,7 @@ function ColarinhoRedondoMesh({
   showEdges: boolean;
 }) {
   const { layout: l, lid } = geometria;
+  const profundidadeMm = diametroMenorMm ?? l.baseW;
 
   // DoubleSide pelo mesmo motivo do tubo: a revolução gera os triângulos ao
   // contrário das normais, e o interior do copo é superfície visível.
@@ -1291,7 +1431,11 @@ function ColarinhoRedondoMesh({
   const alturaAbertaMm = geometria.t + l.collarH + vaoMm + lid.heightMm;
 
   const fator =
-    SCENE_MAX_UNITS / Math.max(lid.widthMm + 2 * geometria.t, alturaAbertaMm, 1);
+    SCENE_MAX_UNITS /
+    Math.max(lid.widthMm + 2 * geometria.t, profundidadeMm + 2 * geometria.t, alturaAbertaMm, 1);
+
+  // Oval: a redonda achatada em um eixo, como no tubo.
+  const achatamento = l.baseW > 0 ? profundidadeMm / l.baseW : 1;
 
   // Espessura visível com o piso das outras peças, e no máximo um sexto do
   // raio, para o copo estreito não virar um bastão maciço.
@@ -1328,7 +1472,7 @@ function ColarinhoRedondoMesh({
   });
 
   return (
-    <group>
+    <group scale={[1, 1, achatamento]}>
       <mesh castShadow receiveShadow>
         <latheGeometry args={[perfilCopo(rCaixa, rCaixa + t, hb, t), TUBO_SEGMENTOS]} />
         {material}
@@ -1634,6 +1778,7 @@ function comQuinasVivas(perfil: THREE.Vector2[]): THREE.Vector2[] {
  */
 function TuboMesh({
   diametroMm,
+  diametroMenorMm,
   alturaMm,
   espessuraMm,
   tampaMm,
@@ -1643,6 +1788,8 @@ function TuboMesh({
   showEdges,
 }: {
   diametroMm: number;
+  /** Igual ao maior na redonda; menor na oval. */
+  diametroMenorMm: number;
   alturaMm: number;
   espessuraMm: number;
   tampaMm: { widthMm: number; heightMm: number } | null;
@@ -1677,7 +1824,10 @@ function TuboMesh({
     ? alturaMm * (1 + LID_GAP_RATIO) + tampaMm.heightMm
     : alturaMm;
 
-  const fator = SCENE_MAX_UNITS / Math.max(diametroMm, alturaConjunto, 1);
+  const fator = SCENE_MAX_UNITS / Math.max(diametroMm, diametroMenorMm, alturaConjunto, 1);
+
+  // A oval é a redonda achatada em um eixo: a revolução não gera elipse.
+  const achatamento = diametroMm > 0 ? diametroMenorMm / diametroMm : 1;
 
   // Espessura visível com o mesmo piso das caixas, e limitada a um terço do
   // raio para que tubos estreitos não virem um bastão maciço.
@@ -1727,7 +1877,7 @@ function TuboMesh({
   });
 
   return (
-    <group>
+    <group scale={[1, 1, achatamento]}>
       <mesh castShadow receiveShadow>
         <latheGeometry args={[corpo, TUBO_SEGMENTOS]} />
         {material}
@@ -1785,6 +1935,7 @@ function Embalagem({
   collarColorHex = null,
   collarHeightMm = null,
   neckHeightMm = null,
+  sheetParams = null,
 }: BoxMeshProps) {
   // Blindagem contra valor fora da faixa: o slider entrega 0–1, mas o
   // componente é público e uma abertura negativa inverteria a dobradiça.
@@ -1836,7 +1987,8 @@ function Embalagem({
    * lidDimensions() e espelhadas no PHP. Duplicá-las no componente faria o
    * desenho divergir das medidas exibidas ao usuário.
    */
-  const profundidadeEfetiva = isCylindrical(boxModel) ? widthMm : depthMm;
+  const oval = isOval(boxModel, sheetParams);
+  const profundidadeEfetiva = isCylindrical(boxModel) && !oval ? widthMm : depthMm;
 
   const tampaMm = resolveLidDimensions(
     boxModel,
@@ -1990,6 +2142,7 @@ function Embalagem({
           collarHeightMm,
           neckHeightMm,
         })}
+        diametroMenorMm={oval ? depthMm : null}
         heightMm={heightMm}
         abertura={abertura}
         colorHex={colorHex}
@@ -2045,6 +2198,7 @@ function Embalagem({
     return (
       <LivroMesh
         boxModel={boxModel}
+        sheetParams={sheetParams}
         widthMm={widthMm}
         heightMm={heightMm}
         depthMm={depthMm}
@@ -2079,6 +2233,7 @@ function Embalagem({
     return (
       <TuboMesh
         diametroMm={widthMm}
+        diametroMenorMm={profundidadeEfetiva}
         alturaMm={heightMm}
         espessuraMm={thicknessMm ?? 0}
         tampaMm={tampaMm}

@@ -397,7 +397,8 @@ class NestingTest extends TestCase
         $this->actingAs($usuario)->postJson('/api/quotes', [
             'material_id' => $cinza->id,
             'box_model' => 'rigid_telescopic',
-            'width_mm' => 300, 'height_mm' => 100, 'depth_mm' => 200,
+            // Menor que 960mm de volta: a tira lateral precisa caber na folha.
+            'width_mm' => 200, 'height_mm' => 100, 'depth_mm' => 150,
             'quantity' => 5,
             'production_minutes_per_unit' => 0,
             'profit_margin_percent' => 0,

@@ -25,16 +25,24 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { materiaisParaPeca, useQuoteStore } from "@/store/useQuoteStore";
 import { CustomPartsEditor } from "@/components/calculator/CustomPartsEditor";
+import { FichaPorFolha } from "@/components/calculator/FichaPorFolha";
 import { ListaDeMateriais } from "@/components/calculator/ListaDeMateriais";
 import {
   defaultLidDimensions,
   hasSeparateLid,
   isCollar,
   isNeck,
+  measuresBase,
   isCylindrical,
   isFree,
+  usesSheetPieces,
 } from "@/lib/pricing/engine";
-import type { BoxModel, PricingMode } from "@/lib/pricing/types";
+import { collarCeiling, neckHeight } from "@/lib/pricing/collar-box";
+import { foldableMeasures } from "@/lib/pricing/foldable-box";
+import { resolveSheetParams } from "@/lib/pricing/lift-off-lid";
+import { magnetCover } from "@/lib/pricing/magnet-box";
+import { isOval, isRoundSheet } from "@/lib/pricing/round-box";
+import type { BoxModel, PricingMode, SheetParams } from "@/lib/pricing/types";
 
 /*
  * Os modelos vêm do SERVIDOR, e não de uma lista aqui.
@@ -69,8 +77,12 @@ export function DimensionForm() {
     })),
   );
 
-  const cilindrico = isCylindrical(spec.box_model);
+  const oval = isOval(spec.box_model, spec.sheet_params);
+  const cilindrico = isCylindrical(spec.box_model) && !oval;
   const modeloLivre = isFree(spec.box_model);
+
+  // As medidas do colarinho são as da base (K1, K2 e K3 do documento).
+  const medeABase = measuresBase(spec.box_model);
 
   return (
     <div className="space-y-6">
@@ -79,9 +91,38 @@ export function DimensionForm() {
         <section className="space-y-3">
           <header className="flex items-center gap-2">
             <Box className="size-4 text-brand" />
-            <h2 className="text-sm font-semibold">Dimensões internas</h2>
+            <h2 className="text-sm font-semibold">
+              {medeABase ? "Dimensões da base" : "Dimensões internas"}
+            </h2>
             <span className="ml-auto text-xs text-muted-foreground">mm</span>
           </header>
+
+          {isRoundSheet(spec.box_model) && (
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="outline"
+              value={oval ? "oval" : "round"}
+              onValueChange={(v) =>
+                v &&
+                updateSpec({
+                  sheet_params: { ...spec.sheet_params, round_shape: v as "round" | "oval" },
+                  // Os dois diâmetros partem iguais; na oval cada um segue o seu.
+                  depth_mm: spec.width_mm,
+                  lid_depth_mm: spec.lid_width_mm,
+                })
+              }
+              className="w-full"
+              aria-label="Formato"
+            >
+              <ToggleGroupItem value="round" className="flex-1 text-xs">
+                Redonda
+              </ToggleGroupItem>
+              <ToggleGroupItem value="oval" className="flex-1 text-xs">
+                Oval
+              </ToggleGroupItem>
+            </ToggleGroup>
+          )}
 
           {/*
             Um cilindro não tem largura e profundidade independentes: tem
@@ -95,7 +136,7 @@ export function DimensionForm() {
           >
             <DimensionInput
               id="width"
-              label={cilindrico ? "Diâmetro" : "Largura"}
+              label={oval ? "Diâmetro maior" : cilindrico ? "Diâmetro" : "Largura"}
               value={spec.width_mm}
               onChange={(width_mm) =>
                 updateSpec(
@@ -114,7 +155,7 @@ export function DimensionForm() {
             {!cilindrico && (
               <DimensionInput
                 id="depth"
-                label="Profundidade"
+                label={oval ? "Diâmetro menor" : "Profundidade"}
                 value={spec.depth_mm}
                 onChange={(depth_mm) => updateSpec({ depth_mm })}
               />
@@ -240,7 +281,9 @@ export function DimensionForm() {
 
       {/* ── Tampa: bandeja e tubo têm peça separada ─────────────────────── */}
       {hasSeparateLid(spec.box_model) && <LidFields />}
-      {isCollar(spec.box_model) && <CamposDoColarinho />}
+      {isCollar(spec.box_model) && <ColarinhoPorFolha />}
+      {spec.box_model === "rigid_magnet" && <TampaDoIma />}
+      {spec.box_model === "rigid_foldable" && <MedidasDaDobravel />}
 
       <Separator />
 
@@ -297,6 +340,9 @@ export function DimensionForm() {
           produção: a ordem em que a caixa é pensada — do que ela é feita antes
           de quanto tempo leva para montar. */}
       <ListaDeMateriais />
+
+      {/* Depois dos materiais: é aqui que se vê quanto cada peça gasta deles. */}
+      {usesSheetPieces(spec.box_model) && <FichaPorFolha />}
 
       {/* ── Ajustes avançados ──────────────────────────────────────────── */}
       <Accordion type="single" collapsible>
@@ -375,7 +421,9 @@ export function DimensionForm() {
                   step={0.5}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Aparas, refile e perdas de acerto de máquina.
+                  {usesSheetPieces(spec.box_model)
+                    ? "Só vale para material sem medida de folha. Com a folha cadastrada, a sobra já entra no custo de cada peça."
+                    : "Aparas, refile e perdas de acerto de máquina."}
                 </p>
               </div>
             )}
@@ -407,18 +455,12 @@ export function DimensionForm() {
 }
 
 /**
- * A altura que a família do colarinho deixa ajustar — uma por modelo.
+ * O colarinho da caixa cobrada por folha: tipo, altura, redução e medidas.
  *
- * Na caixa com colarinho é a altura do COLARINHO: por padrão ele vai até o teto
- * da tampa, mas pode ser mais baixo. Na caixa com pescoço é a altura do
- * PESCOÇO, a faixa à mostra; o colarinho ali sempre vai até o teto, porque é
- * nele que a tampa pousa.
- *
- * Mesmo padrão dos campos da tampa: nasce com a sugestão, em automático, e
- * digitar fixa o valor. Se a combinação não fechar a caixa, quem explica é o
- * motor — a mensagem aparece no resumo, dizendo o que mudar.
+ * Mexer na redução solta o comprimento e a largura digitados: as três respondem
+ * à mesma pergunta, e vale a última resposta.
  */
-function CamposDoColarinho() {
+function ColarinhoPorFolha() {
   const { spec, material, updateSpec } = useQuoteStore(
     useShallow((s) => ({
       spec: s.spec,
@@ -427,55 +469,269 @@ function CamposDoColarinho() {
     })),
   );
 
-  const t = material?.thickness_mm ?? 0;
-  const pescoco = isNeck(spec.box_model);
+  const params = spec.sheet_params;
+  const p = resolveSheetParams(params);
+  const muda = (patch: SheetParams) => updateSpec({ sheet_params: { ...params, ...patch } });
 
-  // As sugestões do motor: até o teto da tampa, e o pescoço de 15% da altura.
-  const sugerido = pescoco ? spec.height_mm * 0.15 : spec.height_mm + t;
-  const atual = pescoco ? spec.neck_height_mm : spec.collar_height_mm;
-  const manual = atual != null;
+  // No pescoço se escolhe a faixa à mostra; o colarinho vai sempre até o teto.
+  const comPescoco = isNeck(spec.box_model);
+  const pescoco = neckHeight(
+    spec.height_mm,
+    spec.lid_height_mm ?? spec.height_mm,
+    spec.neck_height_mm,
+  );
+  // Na redonda o colarinho é uma tira: papelão ou acetato, sem fundo.
+  const redonda = isRoundSheet(spec.box_model);
+  const acetato = p.collar_type === "acetate";
+
+  const manual = (comPescoco ? spec.neck_height_mm : spec.collar_height_mm) != null;
 
   const arredonda = (v: number) => Math.round(v * 10) / 10;
+  const teto = collarCeiling(
+    spec.height_mm,
+    spec.lid_height_mm ?? spec.height_mm,
+    material?.thickness_mm ?? 0,
+  );
 
   return (
     <section className="space-y-3 rounded-lg border border-dashed p-3">
       <header className="flex items-center gap-2">
         <Layers className="size-4 text-brand" />
-        <h2 className="text-sm font-semibold">{pescoco ? "Pescoço" : "Colarinho"}</h2>
+        <h2 className="text-sm font-semibold">{comPescoco ? "Pescoço" : "Colarinho"}</h2>
 
-        {manual ? (
+        {manual && (
           <Button
             variant="ghost"
             size="sm"
             className="ml-auto h-6 gap-1 px-2 text-xs font-normal text-muted-foreground"
             onClick={() =>
-              updateSpec(pescoco ? { neck_height_mm: null } : { collar_height_mm: null })
+              updateSpec(comPescoco ? { neck_height_mm: null } : { collar_height_mm: null })
             }
+          >
+            <RotateCcw className="size-3" />
+            Altura automática
+          </Button>
+        )}
+      </header>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="collar-type" className="text-xs text-muted-foreground">
+          Tipo
+        </Label>
+        <Select
+          value={redonda && !acetato ? "board" : p.collar_type}
+          onValueChange={(v) => muda({ collar_type: v as SheetParams["collar_type"] })}
+        >
+          <SelectTrigger id="collar-type" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="board">{redonda ? "Papelão" : "Base comum (com fundo)"}</SelectItem>
+            {!redonda && <SelectItem value="sides">Laterais (sem fundo)</SelectItem>}
+            <SelectItem value="acetate">Acetato</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        {comPescoco ? (
+          <DimensionInput
+            id="neck-height"
+            label="Faixa à mostra"
+            value={arredonda(pescoco)}
+            onChange={(neck_height_mm) => updateSpec({ neck_height_mm })}
+            min={1}
+          />
+        ) : (
+          <DimensionInput
+            id="collar-height"
+            label="Altura"
+            value={arredonda(spec.collar_height_mm ?? teto)}
+            onChange={(collar_height_mm) => updateSpec({ collar_height_mm })}
+            min={1}
+          />
+        )}
+        {redonda && !acetato && (
+          <DimensionInput
+            id="collar-thickness"
+            label="Espessura"
+            value={p.round_collar_thickness_mm}
+            onChange={(v) => muda({ round_collar_thickness_mm: Math.min(v, 10) })}
+            min={0}
+          />
+        )}
+        {!redonda && (
+          <>
+            <DimensionInput
+              id="collar-reduction"
+              label="Redução"
+              value={p.collar_reduction_mm}
+              onChange={(collar_reduction_mm) =>
+                muda({ collar_reduction_mm, collar_length_mm: null, collar_width_mm: null })
+              }
+              min={0}
+            />
+            <DimensionInput
+              id="collar-length"
+              label="Largura"
+              value={arredonda(params?.collar_length_mm ?? spec.width_mm - p.collar_reduction_mm)}
+              onChange={(v) => muda({ collar_length_mm: v || null })}
+              min={1}
+            />
+            <DimensionInput
+              id="collar-width"
+              label="Profundidade"
+              value={arredonda(params?.collar_width_mm ?? spec.depth_mm - p.collar_reduction_mm)}
+              onChange={(v) => muda({ collar_width_mm: v || null })}
+              min={1}
+            />
+          </>
+        )}
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        {comPescoco
+          ? `A faixa aparece entre a tampa e a base com a caixa fechada. Para isso o colarinho fica com ${arredonda(teto + pescoco)} mm de altura.`
+          : redonda
+          ? "O colarinho precisa passar da borda da base e caber até o teto da tampa."
+          : "A redução é quanto o colarinho é menor que a caixa. Ele precisa passar da borda da base e caber até o teto da tampa."}
+      </p>
+    </section>
+  );
+}
+
+/** A capa da caixa ímã: em quantas partes, os fechos e a lombada. */
+function TampaDoIma() {
+  const { spec, updateSpec } = useQuoteStore(
+    useShallow((s) => ({ spec: s.spec, updateSpec: s.updateSpec })),
+  );
+
+  const params = spec.sheet_params;
+  const p = resolveSheetParams(params);
+  const muda = (patch: SheetParams) => updateSpec({ sheet_params: { ...params, ...patch } });
+
+  // As medidas automáticas, sem as digitadas: a lombada digitada pode ser
+  // recusada, e o campo precisa continuar na tela para ser corrigido.
+  const auto = magnetCover(spec.width_mm, spec.height_mm, spec.depth_mm, { cover_parts: 5 });
+
+  return (
+    <section className="space-y-3 rounded-lg border border-dashed p-3">
+      <header className="flex items-center gap-2">
+        <PackageOpen className="size-4 text-brand" />
+        <h2 className="text-sm font-semibold">Tampa</h2>
+      </header>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="cover-parts" className="text-xs text-muted-foreground">
+          Modelo da tampa
+        </Label>
+        <Select
+          value={String(p.cover_parts)}
+          onValueChange={(v) => muda({ cover_parts: Number(v) as SheetParams["cover_parts"] })}
+        >
+          <SelectTrigger id="cover-parts" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="3">3 partes: sem tampa inferior</SelectItem>
+            <SelectItem value="4">4 partes: com tampa inferior</SelectItem>
+            <SelectItem value="5">5 partes: com fecho inferior</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <DimensionInput
+          id="cover-closure"
+          label="Fecho superior"
+          value={params?.cover_closure_mm ?? auto.closure}
+          onChange={(v) => muda({ cover_closure_mm: v || null })}
+          min={1}
+        />
+        {p.cover_parts === 5 && (
+          <DimensionInput
+            id="cover-front"
+            label="Fecho inferior"
+            value={params?.cover_front_mm ?? auto.front}
+            onChange={(v) => muda({ cover_front_mm: v || null })}
+            min={1}
+          />
+        )}
+        <DimensionInput
+          id="cover-spine"
+          label="Lombada"
+          value={params?.cover_spine_mm ?? auto.spine}
+          onChange={(v) => muda({ cover_spine_mm: v || null })}
+          min={1}
+        />
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        A lombada acompanha a altura da caixa e não pode passar dela.
+      </p>
+    </section>
+  );
+}
+
+/** Os fechos da capa e a aba da lateral, na caixa dobrável. */
+function MedidasDaDobravel() {
+  const { spec, updateSpec } = useQuoteStore(
+    useShallow((s) => ({ spec: s.spec, updateSpec: s.updateSpec })),
+  );
+
+  const params = spec.sheet_params;
+  const muda = (patch: SheetParams) => updateSpec({ sheet_params: { ...params, ...patch } });
+  const m = foldableMeasures(spec.height_mm, spec.depth_mm, params);
+
+  const manual =
+    params?.fold_closure_mm != null || params?.fold_front_mm != null || params?.fold_flap_mm != null;
+
+  return (
+    <section className="space-y-3 rounded-lg border border-dashed p-3">
+      <header className="flex items-center gap-2">
+        <PackageOpen className="size-4 text-brand" />
+        <h2 className="text-sm font-semibold">Fechos e abas</h2>
+
+        {manual && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto h-6 gap-1 px-2 text-xs font-normal text-muted-foreground"
+            onClick={() => muda({ fold_closure_mm: null, fold_front_mm: null, fold_flap_mm: null })}
           >
             <RotateCcw className="size-3" />
             Automático
           </Button>
-        ) : (
-          <span className="ml-auto text-xs text-muted-foreground">
-            automático · acompanha a caixa
-          </span>
         )}
       </header>
 
-      <DimensionInput
-        id={pescoco ? "neck-height" : "collar-height"}
-        label={pescoco ? "Altura do pescoço" : "Altura do colarinho"}
-        value={arredonda(atual ?? sugerido)}
-        onChange={(valor) =>
-          updateSpec(pescoco ? { neck_height_mm: valor } : { collar_height_mm: valor })
-        }
-        min={1}
-      />
+      <div className="grid grid-cols-3 gap-3">
+        <DimensionInput
+          id="fold-closure"
+          label="Fecho superior"
+          value={m.closure}
+          onChange={(v) => muda({ fold_closure_mm: v || null })}
+          min={1}
+        />
+        <DimensionInput
+          id="fold-front"
+          label="Fecho inferior"
+          value={m.front}
+          onChange={(fold_front_mm) => muda({ fold_front_mm })}
+          min={0}
+        />
+        <DimensionInput
+          id="fold-flap"
+          label="Aba da lateral"
+          value={m.flap}
+          onChange={(v) => muda({ fold_flap_mm: v || null })}
+          min={1}
+        />
+      </div>
 
       <p className="text-xs text-muted-foreground">
-        {pescoco
-          ? "A faixa do colarinho que fica à mostra entre a tampa e a base com a caixa fechada."
-          : "Do fundo do colarinho até a borda. Pode ser mais baixo que o teto da tampa, mas precisa passar da borda da base."}
+        Os dois fechos juntos cobrem a frente. A aba automática é um terço da profundidade,
+        arredondado para baixo no centímetro.
       </p>
     </section>
   );
@@ -512,11 +768,14 @@ function LidFields() {
 
   if (!sugerida) return null;
 
-  const cilindrico = isCylindrical(spec.box_model);
+  const oval = isOval(spec.box_model, spec.sheet_params);
+  const cilindrico = isCylindrical(spec.box_model) && !oval;
+
+  // Com colarinho a tampa tem a seção da base: só a altura se escolhe.
+  const soAltura = measuresBase(spec.box_model);
 
   const manual =
-    spec.lid_width_mm !== null ||
-    spec.lid_depth_mm !== null ||
+    (!soAltura && (spec.lid_width_mm !== null || spec.lid_depth_mm !== null)) ||
     spec.lid_height_mm !== null;
 
   const arredonda = (v: number) => Math.round(v * 10) / 10;
@@ -553,25 +812,27 @@ function LidFields() {
       <div
         className={cilindrico ? "grid grid-cols-2 gap-3" : "grid grid-cols-3 gap-3"}
       >
-        <DimensionInput
-          id="lid-width"
-          label={cilindrico ? "Diâmetro" : "Largura"}
-          value={arredonda(spec.lid_width_mm ?? sugerida.widthMm)}
-          onChange={(lid_width_mm) =>
-            // Tampa de cilindro é circular: os dois eixos andam juntos, senão
-            // ela sairia oval e não encaixaria no corpo redondo.
-            updateSpec(
-              cilindrico
-                ? { lid_width_mm, lid_depth_mm: lid_width_mm }
-                : { lid_width_mm },
-            )
-          }
-          min={spec.width_mm}
-        />
-        {!cilindrico && (
+        {!soAltura && (
+          <DimensionInput
+            id="lid-width"
+            label={oval ? "Diâmetro maior" : cilindrico ? "Diâmetro" : "Largura"}
+            value={arredonda(spec.lid_width_mm ?? sugerida.widthMm)}
+            onChange={(lid_width_mm) =>
+              // Tampa de cilindro é circular: os dois eixos andam juntos, senão
+              // ela sairia oval e não encaixaria no corpo redondo.
+              updateSpec(
+                cilindrico
+                  ? { lid_width_mm, lid_depth_mm: lid_width_mm }
+                  : { lid_width_mm },
+              )
+            }
+            min={spec.width_mm}
+          />
+        )}
+        {!cilindrico && !soAltura && (
           <DimensionInput
             id="lid-depth"
-            label="Profundidade"
+            label={oval ? "Diâmetro menor" : "Profundidade"}
             value={arredonda(spec.lid_depth_mm ?? sugerida.depthMm)}
             onChange={(lid_depth_mm) => updateSpec({ lid_depth_mm })}
             min={spec.depth_mm}
@@ -587,7 +848,11 @@ function LidFields() {
       </div>
 
       <p className="text-xs text-muted-foreground">
-        {cilindrico
+        {soAltura
+          ? cilindrico || oval
+            ? "A tampa tem o mesmo diâmetro da base."
+            : "A tampa tem a mesma largura e profundidade da base."
+          : cilindrico || oval
           ? "A tampa encaixa por fora: o diâmetro não pode ser menor que o da caixa."
           : "A tampa encaixa por fora: largura e profundidade não podem ser menores que as da caixa."}
       </p>

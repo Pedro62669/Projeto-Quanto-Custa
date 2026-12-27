@@ -9,6 +9,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Material;
 use App\Models\Quote;
 use App\Services\Pricing\BlankCalculator;
+use App\Services\Pricing\CollarBoxPieces;
+use App\Services\Pricing\LiftOffLidPieces;
+use App\Services\Pricing\MagnetBoxPieces;
 use App\Services\Production\CutTemplateCalculator;
 use App\Services\Production\NestingCalculator;
 use Illuminate\Http\JsonResponse;
@@ -50,40 +53,76 @@ class TechnicalSheetController extends Controller
          */
         $thickness = (float) ($snapshot['material']['thickness_mm'] ?? 0.0);
 
-        $gabarito = $cutTemplate->forQuote(
-            model: $quote->box_model,
-            widthMm: (float) $quote->width_mm,
-            heightMm: (float) $quote->height_mm,
-            depthMm: (float) $quote->depth_mm,
-            thicknessMm: $thickness,
-            /*
-             * A tampa resolvida eixo a eixo, como o motor resolveu ao
-             * precificar. Exigir as três medidas juntas ignorava a tampa de quem
-             * mudou só a altura — e na família do colarinho é justamente a
-             * altura da tampa que decide a altura da base.
-             */
-            lidMm: (new BlankCalculator(thicknessMm: $thickness))->resolveLidDimensions(
-                $quote->box_model,
-                (float) $quote->width_mm,
-                (float) $quote->height_mm,
-                (float) $quote->depth_mm,
-                [
-                    'width' => $quote->lid_width_mm !== null ? (float) $quote->lid_width_mm : null,
-                    'depth' => $quote->lid_depth_mm !== null ? (float) $quote->lid_depth_mm : null,
-                    'height' => $quote->lid_height_mm !== null ? (float) $quote->lid_height_mm : null,
-                ],
-            ),
-            collarHeightMm: $quote->collar_height_mm !== null ? (float) $quote->collar_height_mm : null,
-            neckHeightMm: $quote->neck_height_mm !== null ? (float) $quote->neck_height_mm : null,
+        // Cobrada por folha: a ficha lista as peças que o motor precificou.
+        // Orçamento anterior a esse cálculo não as tem, e só ele passa pelo
+        // gabarito geométrico, que lê as medidas de outro jeito e recusaria uma
+        // caixa nova perfeitamente válida.
+        $linhas = $snapshot['breakdown']['sheet_lines'] ?? [];
 
-            /*
-             * As peças do modelo livre saem do SNAPSHOT pela mesma razão que a
-             * espessura: as linhas em `quote_custom_parts` continuam editáveis,
-             * e a produção precisa cortar o que foi VENDIDO, não o que alguém
-             * ajustou depois de a proposta ter saído.
-             */
-            customParts: $snapshot['custom_parts'] ?? [],
-        );
+        if ($linhas !== []) {
+            $gabarito = $this->gabaritoPorFolha($linhas, $snapshot['sheet_materials'] ?? []);
+
+            if ($quote->box_model->isNeck()) {
+                $gabarito['notes'][] = sprintf(
+                    'Pescoço: a tampa pousa no topo do colarinho e deixa %s mm dele à mostra acima da base. '
+                    .'O revestimento dessa faixa aparece com a caixa fechada.',
+                    round(CollarBoxPieces::neck(
+                        (float) $quote->height_mm,
+                        (float) $snapshot['breakdown']['lid_height_mm'],
+                        $quote->neck_height_mm !== null ? (float) $quote->neck_height_mm : null,
+                    ), 1),
+                );
+            }
+
+            if (collect($linhas)->contains('key', 'fold_flap_board')) {
+                $gabarito['notes'][] = 'Abas das laterais: cada retângulo de papelão é cortado na diagonal e vira 2 '
+                    .'triângulos. São 4 retângulos por caixa, 8 triângulos.';
+            }
+
+            if ($quote->box_model->isMagnet()) {
+                $gabarito['notes'][] = sprintf(
+                    'Coifa entre os painéis da tampa: %s mm. Ela é montada na colagem, não cortada: o '
+                    .'revestimento atravessa o vão e forma a dobradiça.',
+                    LiftOffLidPieces::resolve($quote->sheet_params ?? [], MagnetBoxPieces::DEFAULTS)['cover_gap_mm'],
+                );
+                $gabarito['notes'][] = CutTemplateCalculator::notaDoIma($quote->box_model);
+            }
+        } else {
+            $gabarito = $cutTemplate->forQuote(
+                model: $quote->box_model,
+                widthMm: (float) $quote->width_mm,
+                heightMm: (float) $quote->height_mm,
+                depthMm: (float) $quote->depth_mm,
+                thicknessMm: $thickness,
+                /*
+                 * A tampa resolvida eixo a eixo, como o motor resolveu ao
+                 * precificar. Exigir as três medidas juntas ignorava a tampa de quem
+                 * mudou só a altura — e na família do colarinho é justamente a
+                 * altura da tampa que decide a altura da base.
+                 */
+                lidMm: $this->tampaVendida($snapshot) ?? (new BlankCalculator(thicknessMm: $thickness))->resolveLidDimensions(
+                    $quote->box_model,
+                    (float) $quote->width_mm,
+                    (float) $quote->height_mm,
+                    (float) $quote->depth_mm,
+                    [
+                        'width' => $quote->lid_width_mm !== null ? (float) $quote->lid_width_mm : null,
+                        'depth' => $quote->lid_depth_mm !== null ? (float) $quote->lid_depth_mm : null,
+                        'height' => $quote->lid_height_mm !== null ? (float) $quote->lid_height_mm : null,
+                    ],
+                ),
+                collarHeightMm: $quote->collar_height_mm !== null ? (float) $quote->collar_height_mm : null,
+                neckHeightMm: $quote->neck_height_mm !== null ? (float) $quote->neck_height_mm : null,
+
+                /*
+                 * As peças do modelo livre saem do SNAPSHOT pela mesma razão que a
+                 * espessura: as linhas em `quote_custom_parts` continuam editáveis,
+                 * e a produção precisa cortar o que foi VENDIDO, não o que alguém
+                 * ajustou depois de a proposta ter saído.
+                 */
+                customParts: $snapshot['custom_parts'] ?? [],
+            );
+        }
 
         return response()->json([
             'data' => [
@@ -99,6 +138,7 @@ class TechnicalSheetController extends Controller
                 'specification' => [
                     'box_model' => $quote->box_model->value,
                     'box_model_label' => $quote->box_model->label(),
+                    'dimensions_label' => $quote->dimensionsLabel(),
                     'width_mm' => (float) $quote->width_mm,
                     'height_mm' => (float) $quote->height_mm,
                     'depth_mm' => (float) $quote->depth_mm,
@@ -132,6 +172,65 @@ class TechnicalSheetController extends Controller
     }
 
     /**
+     * A tampa que foi VENDIDA, fotografada no orçamento.
+     *
+     * A sugestão automática muda quando a regra muda; recalculá-la aqui faria a
+     * produção cortar uma tampa diferente da que o cliente aprovou.
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @return array{width: float, depth: float, height: float}|null
+     */
+    private function tampaVendida(array $snapshot): ?array
+    {
+        $b = $snapshot['breakdown'] ?? [];
+
+        return isset($b['lid_width_mm'], $b['lid_depth_mm'], $b['lid_height_mm']) ? [
+            'width' => (float) $b['lid_width_mm'],
+            'depth' => (float) $b['lid_depth_mm'],
+            'height' => (float) $b['lid_height_mm'],
+        ] : null;
+    }
+
+    /**
+     * As linhas do motor no formato do gabarito de corte.
+     *
+     * @param  list<array<string, mixed>>  $linhas
+     * @param  array<string, array<string, mixed>|null>  $materiais
+     * @return array<string, mixed>
+     */
+    private function gabaritoPorFolha(array $linhas, array $materiais): array
+    {
+        $gabarito = ['structure' => [], 'wrap' => [], 'notes' => [
+            'As medidas são as da ficha de materiais: o retângulo a cortar, já com as margens.',
+        ]];
+
+        foreach ($linhas as $l) {
+            // Peça que a pessoa tirou não vai para a bancada.
+            if (! $l['priced']) {
+                continue;
+            }
+
+            $grupo = match (true) {
+                $l['role'] === 'structure' => 'structure',
+                $l['group'] === 'collar' => 'collar_wrap',
+                default => 'wrap',
+            };
+
+            $gabarito[$grupo][] = [
+                'name' => $l['name'],
+                'width_mm' => (float) $l['width_mm'],
+                'height_mm' => (float) $l['length_mm'],
+                'quantity' => (int) $l['quantity'],
+                'material' => $materiais[$l['key']]['name'] ?? null,
+                'material_id' => $materiais[$l['key']]['id'] ?? null,
+                'per_sheet' => $l['per_sheet'],
+            ];
+        }
+
+        return $gabarito;
+    }
+
+    /**
      * Agrupa as peças por MATERIAL e roda o nesting em cada grupo.
      *
      * Por material e não por orçamento porque cada um tem folha própria: uma
@@ -151,7 +250,9 @@ class TechnicalSheetController extends Controller
     ): array {
         $grupos = $quote->box_model->isFree()
             ? $this->gruposDoModeloLivre($snapshot)
-            : $this->gruposComGeometria($quote, $gabarito);
+            : (($snapshot['breakdown']['sheet_lines'] ?? []) !== []
+                ? $this->gruposPorFolha($gabarito)
+                : $this->gruposComGeometria($quote, $gabarito));
 
         $planos = [];
         $avisos = [];
@@ -168,13 +269,32 @@ class TechnicalSheetController extends Controller
          * nula em tudo que já existia, e a mensagem serve igualmente bem para
          * eles — o papel realmente não foi cobrado.
          */
-        if (! $quote->box_model->isFree()
-            && ($gabarito['wrap'] ?? []) !== []
-            && $quote->wrapMaterial === null
-        ) {
+        $linhas = $snapshot['breakdown']['sheet_lines'] ?? [];
+
+        // Por folha, a peça tirada de propósito não é furo; a que ficou sem
+        // material porque ninguém escolheu revestimento é.
+        $semRevestimento = $linhas !== []
+            ? collect($linhas)->contains(fn (array $l): bool => ! $l['priced'] && ! in_array($l['key'], LiftOffLidPieces::WITHOUT_DEFAULT_MATERIAL, true)
+                && ! array_key_exists($l['key'], $quote->sheet_params['materials'] ?? []))
+            : ! $quote->box_model->isFree()
+                && ($gabarito['wrap'] ?? []) !== []
+                && $quote->wrapMaterial === null;
+
+        if ($semRevestimento) {
             $avisos[] = 'Este orçamento não tem revestimento escolhido: o papel não entra no plano '
                 .'de corte e também não foi cobrado no preço. Refaça o orçamento escolhendo o '
                 .'material de revestimento.';
+        }
+
+        if (collect($linhas)->contains(fn (array $l): bool => ! $l['priced'] && $l['key'] === 'collar_acetate')) {
+            $avisos[] = 'O acetato do colarinho não tem material escolhido: não entra no plano de corte e '
+                .'não foi cobrado no preço.';
+        }
+
+        if (collect($linhas)->contains(fn (array $l): bool => ! $l['priced'] && $l['key'] === 'fold_tape'
+            && ! array_key_exists('fold_tape', $quote->sheet_params['materials'] ?? []))) {
+            $avisos[] = 'A fita dupla face das abas não tem material escolhido: não entra no plano de corte e '
+                .'não foi cobrada no preço.';
         }
 
         foreach ($grupos as $grupo) {
@@ -218,7 +338,8 @@ class TechnicalSheetController extends Controller
                 continue;
             }
 
-            $perdaOrcada = (float) $material->default_waste_percent;
+            // Por folha, a perda cobrada é a que o rendimento já embute.
+            $perdaOrcada = $grupo['charged_waste'] ?? (float) $material->default_waste_percent;
 
             $planos[] = [
                 'material' => ['id' => $material->id, 'name' => $material->name],
@@ -264,6 +385,52 @@ class TechnicalSheetController extends Controller
                     .'cadastrada está próxima da real.',
             ],
         ];
+    }
+
+    /**
+     * Peças cobradas por folha: cada uma já traz o material com que foi vendida.
+     *
+     * @param  array<string, mixed>  $gabarito
+     * @return list<array{material: ?Material, parts: list<array<string, mixed>>, charged_waste: ?float}>
+     */
+    private function gruposPorFolha(array $gabarito): array
+    {
+        $porMaterial = collect([...$gabarito['structure'], ...$gabarito['wrap'], ...$gabarito['collar_wrap'] ?? []])
+            ->whereNotNull('material_id')
+            ->groupBy('material_id');
+
+        $materiais = Material::query()->findMany($porMaterial->keys())->keyBy('id');
+
+        return $porMaterial
+            ->map(fn ($pecas, $id): array => [
+                'material' => $materiais->get($id),
+                'parts' => $this->comoPecasDeCorte($pecas->all()),
+                'charged_waste' => $this->perdaCobrada($pecas->all(), $materiais->get($id)),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Quanto da folha cobrada não vira peça, em %. Null sem folha no cadastro.
+     *
+     * @param  list<array<string, mixed>>  $pecas
+     */
+    private function perdaCobrada(array $pecas, ?Material $material): ?float
+    {
+        $folha = (float) $material?->sheet_width_mm * (float) $material?->sheet_length_mm;
+        $cobrada = $liquida = 0.0;
+
+        foreach ($pecas as $p) {
+            if (! $p['per_sheet'] || $folha <= 0) {
+                return null;
+            }
+
+            $cobrada += $p['quantity'] * $folha / $p['per_sheet'];
+            $liquida += $p['quantity'] * $p['width_mm'] * $p['height_mm'];
+        }
+
+        return $cobrada > 0 ? round((1 - $liquida / $cobrada) * 100, 2) : null;
     }
 
     /**

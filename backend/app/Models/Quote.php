@@ -56,6 +56,7 @@ class Quote extends Model
             'lid_height_mm' => 'float',
             'collar_height_mm' => 'float',
             'neck_height_mm' => 'float',
+            'sheet_params' => 'array',
             'quantity' => 'integer',
 
             'cradle_type' => CradleType::class,
@@ -237,5 +238,19 @@ class Quote extends Model
     public function scopeDoTenant(Builder $query, int $tenantId): Builder
     {
         return $query->withoutGlobalScope(TenantScope::class)->where('tenant_id', $tenantId);
+    }
+
+    /**
+     * O que as três medidas do orçamento descrevem.
+     *
+     * No colarinho e no pescoço cobrados por folha são as da base; o vendido antes disso, e
+     * todos os outros modelos, guardam as internas.
+     */
+    public function dimensionsLabel(): string
+    {
+        return $this->box_model->measuresBase()
+            && ($this->pricing_snapshot['breakdown']['sheet_lines'] ?? []) !== []
+                ? 'Medidas da base'
+                : 'Medidas internas';
     }
 }

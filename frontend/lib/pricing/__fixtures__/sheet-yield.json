@@ -1,0 +1,292 @@
+{
+    "engine_version": "1.14.0",
+    "generated_at": "2026-12-27T18:02:59+00:00",
+    "cases": [
+        {
+            "name": "documento-girando",
+            "input": {
+                "piece_width_mm": 340,
+                "piece_length_mm": 290,
+                "quantity_per_box": 1,
+                "order_quantity": 10,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 6,
+                "rotated": true,
+                "fits": true,
+                "pieces": 10,
+                "sheets": 2,
+                "total_cost": 13.7,
+                "cost_per_box": 1.37
+            }
+        },
+        {
+            "name": "documento-sem-girar",
+            "input": {
+                "piece_width_mm": 340,
+                "piece_length_mm": 290,
+                "quantity_per_box": 1,
+                "order_quantity": 10,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": false
+            },
+            "expected": {
+                "per_sheet": 4,
+                "rotated": false,
+                "fits": true,
+                "pieces": 10,
+                "sheets": 3,
+                "total_cost": 20.55,
+                "cost_per_box": 2.055
+            }
+        },
+        {
+            "name": "peca-quadrada",
+            "input": {
+                "piece_width_mm": 220,
+                "piece_length_mm": 220,
+                "quantity_per_box": 1,
+                "order_quantity": 10,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 12,
+                "rotated": false,
+                "fits": true,
+                "pieces": 10,
+                "sheets": 1,
+                "total_cost": 6.85,
+                "cost_per_box": 0.685
+            }
+        },
+        {
+            "name": "lote-que-fecha-a-folha",
+            "input": {
+                "piece_width_mm": 340,
+                "piece_length_mm": 290,
+                "quantity_per_box": 1,
+                "order_quantity": 12,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 6,
+                "rotated": true,
+                "fits": true,
+                "pieces": 12,
+                "sheets": 2,
+                "total_cost": 16.44,
+                "cost_per_box": 1.37
+            }
+        },
+        {
+            "name": "uma-peca-abre-outra-folha",
+            "input": {
+                "piece_width_mm": 340,
+                "piece_length_mm": 290,
+                "quantity_per_box": 1,
+                "order_quantity": 13,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 6,
+                "rotated": true,
+                "fits": true,
+                "pieces": 13,
+                "sheets": 3,
+                "total_cost": 17.81,
+                "cost_per_box": 1.37
+            }
+        },
+        {
+            "name": "uma-caixa-so",
+            "input": {
+                "piece_width_mm": 340,
+                "piece_length_mm": 290,
+                "quantity_per_box": 1,
+                "order_quantity": 1,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 6,
+                "rotated": true,
+                "fits": true,
+                "pieces": 1,
+                "sheets": 1,
+                "total_cost": 1.37,
+                "cost_per_box": 1.37
+            }
+        },
+        {
+            "name": "duas-pecas-por-caixa",
+            "input": {
+                "piece_width_mm": 340,
+                "piece_length_mm": 290,
+                "quantity_per_box": 2,
+                "order_quantity": 75,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 6,
+                "rotated": true,
+                "fits": true,
+                "pieces": 150,
+                "sheets": 25,
+                "total_cost": 205.5,
+                "cost_per_box": 2.74
+            }
+        },
+        {
+            "name": "peca-do-tamanho-da-folha",
+            "input": {
+                "piece_width_mm": 1000,
+                "piece_length_mm": 800,
+                "quantity_per_box": 1,
+                "order_quantity": 10,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 1,
+                "rotated": false,
+                "fits": true,
+                "pieces": 10,
+                "sheets": 10,
+                "total_cost": 82.2,
+                "cost_per_box": 8.22
+            }
+        },
+        {
+            "name": "peca-que-so-cabe-girada",
+            "input": {
+                "piece_width_mm": 780,
+                "piece_length_mm": 950,
+                "quantity_per_box": 1,
+                "order_quantity": 10,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 1,
+                "rotated": true,
+                "fits": true,
+                "pieces": 10,
+                "sheets": 10,
+                "total_cost": 82.2,
+                "cost_per_box": 8.22
+            }
+        },
+        {
+            "name": "peca-maior-que-a-folha",
+            "input": {
+                "piece_width_mm": 1200,
+                "piece_length_mm": 300,
+                "quantity_per_box": 1,
+                "order_quantity": 10,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 1,
+                "rotated": false,
+                "fits": false,
+                "pieces": 10,
+                "sheets": 10,
+                "total_cost": 82.2,
+                "cost_per_box": 8.22
+            }
+        },
+        {
+            "name": "medida-fracionada-exata",
+            "input": {
+                "piece_width_mm": 320,
+                "piece_length_mm": 220,
+                "quantity_per_box": 1,
+                "order_quantity": 10,
+                "sheet_width_mm": 960,
+                "sheet_length_mm": 660,
+                "sheet_cost": 8.22,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 9,
+                "rotated": false,
+                "fits": true,
+                "pieces": 10,
+                "sheets": 2,
+                "total_cost": 9.13,
+                "cost_per_box": 0.9133
+            }
+        },
+        {
+            "name": "custo-com-dizima",
+            "input": {
+                "piece_width_mm": 340,
+                "piece_length_mm": 290,
+                "quantity_per_box": 1,
+                "order_quantity": 7,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 4.3725,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 6,
+                "rotated": true,
+                "fits": true,
+                "pieces": 7,
+                "sheets": 2,
+                "total_cost": 5.1,
+                "cost_per_box": 0.7287
+            }
+        },
+        {
+            "name": "lote-grande",
+            "input": {
+                "piece_width_mm": 87.3,
+                "piece_length_mm": 41.9,
+                "quantity_per_box": 4,
+                "order_quantity": 50000,
+                "sheet_width_mm": 1000,
+                "sheet_length_mm": 800,
+                "sheet_cost": 7.8437,
+                "allow_rotation": true
+            },
+            "expected": {
+                "per_sheet": 209,
+                "rotated": false,
+                "fits": true,
+                "pieces": 200000,
+                "sheets": 957,
+                "total_cost": 7505.93,
+                "cost_per_box": 0.1501
+            }
+        }
+    ]
+}

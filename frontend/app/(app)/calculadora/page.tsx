@@ -151,6 +151,7 @@ export default function CalculadoraPage() {
             lidHeightMm={dimensions.lidHeightMm}
             collarHeightMm={dimensions.collarHeightMm}
             neckHeightMm={dimensions.neckHeightMm}
+            sheetParams={dimensions.sheetParams}
             // Espessura real do material: vira a espessura visível das
             // paredes, para que a caixa oca mostre o que foi escolhido.
             thicknessMm={material?.thickness_mm}

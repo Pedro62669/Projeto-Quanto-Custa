@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Services\Pricing\CollarBoxPieces;
+use App\Services\Pricing\FoldableBoxPieces;
+use App\Services\Pricing\LiftOffLidPieces;
+use App\Services\Pricing\MagnetBoxPieces;
+use App\Services\Pricing\RoundBoxPieces;
+
 /**
  * Modelos de embalagem suportados.
  *
@@ -35,7 +41,10 @@ enum BoxModel: string
     case Pouch = 'pouch';
 
     /**
-     * Tubo / lata cilíndrica: corpo enrolado, fundo em disco e tampa.
+     * Caixa redonda ou oval: corpo enrolado, fundo em disco e tampa, revestida.
+     *
+     * Na oval (`round_shape`) a profundidade é o diâmetro menor; na redonda,
+     * vale o que segue. Peças do documento 3.8.1.4, em RoundBoxPieces.
      *
      * Um cilindro não tem largura e profundidade independentes — tem
      * diâmetro. O modelo reaproveita `width_mm` como diâmetro, e a
@@ -89,7 +98,8 @@ enum BoxModel: string
      * até o teto da tampa, mas pode ser mais baixo, desde que ainda passe da
      * borda da base — é ali que a tampa encaixa.
      *
-     * As medidas informadas são as INTERNAS — o vão dentro do colarinho, do
+     * As medidas informadas são as da BASE (K1, K2 e K3 do documento 3.8.1.3);
+     * ver CollarBoxPieces. Até o motor 1.6.0 eram o vão dentro do colarinho, do
      * fundo dele ao teto da tampa. Ver BlankCalculator::collarLayout().
      */
     case RigidCollar = 'rigid_collar';
@@ -104,6 +114,9 @@ enum BoxModel: string
      *
      * Por isso aqui quem se ajusta é a altura do pescoço, e não a do colarinho:
      * o colarinho sempre vai até o teto da tampa, porque é nele que ela apoia.
+     *
+     * O documento 3.8.1.3 trata os dois como a mesma peça ("colarinho /
+     * pescoço"): medidas da BASE e peças de CollarBoxPieces, como no colarinho.
      */
     case RigidNeck = 'rigid_neck';
 
@@ -181,6 +194,21 @@ enum BoxModel: string
     case RigidMagnetWrap = 'rigid_magnet_wrap';
 
     /**
+     * Caixa dobrável: a capa da caixa ímã sem base montada.
+     *
+     * As laterais têm abas vincadas na diagonal, coladas com dupla face por
+     * dentro da capa: a caixa viaja plana e se arma na hora. Só existe na
+     * cobrança por folha (documento 3.8.1.5), em FoldableBoxPieces.
+     */
+    case RigidFoldable = 'rigid_foldable';
+
+    /**
+     * Cesta ou bandeja rígida (documento 3.8.1.10): só a base revestida, aberta
+     * em cima. A alça e os rebites são ferragem, e a bandeja não os tem.
+     */
+    case RigidBasket = 'rigid_basket';
+
+    /**
      * Modelo livre: o usuário descreve as peças, o sistema soma.
      *
      * É o único caso do enum que NÃO tem geometria. Todos os outros derivam a
@@ -219,7 +247,7 @@ enum BoxModel: string
             self::Tray => 'Caixa com tampa',
             self::Sleeve => 'Caixa luva',
             self::Pouch => 'Saco / envelope',
-            self::Tube => 'Tubo / lata cilíndrica',
+            self::Tube => 'Caixa redonda ou oval',
             self::Drawer => 'Caixa gaveta',
             self::RigidTelescopic => 'Caixa tampa solta (rígida)',
             self::RigidCollar => 'Caixa tampa solta com colarinho',
@@ -231,6 +259,8 @@ enum BoxModel: string
             self::RigidMagnet => 'Caixa ímã (rígida)',
             self::RigidMagnetSide => 'Caixa ímã com abas laterais',
             self::RigidMagnetWrap => 'Caixa ímã de aba envolvente',
+            self::RigidFoldable => 'Caixa dobrável (rígida)',
+            self::RigidBasket => 'Cesta ou bandeja (rígida)',
             self::Free => 'Modelo livre (peças medidas)',
         };
     }
@@ -247,6 +277,7 @@ enum BoxModel: string
         return in_array($this, [
             self::RigidBook, self::RigidBookFlap,
             self::RigidMagnet, self::RigidMagnetSide, self::RigidMagnetWrap,
+            self::RigidFoldable,
         ], true);
     }
 
@@ -291,7 +322,47 @@ enum BoxModel: string
      */
     public function isRigid(): bool
     {
-        return $this === self::RigidTelescopic || $this->isCollar() || $this->isBook();
+        return $this === self::RigidTelescopic || $this === self::Tube || $this === self::RigidBasket || $this->isCollar() || $this->isBook();
+    }
+
+    /**
+     * O material deste modelo é cobrado por FOLHA, peça a peça?
+     *
+     * É o cálculo dos documentos 3.8.1.x, que entra modelo a modelo. Os demais
+     * continuam na conta por área mais perda.
+     */
+    public function usesSheetPieces(): bool
+    {
+        return in_array($this, [self::RigidTelescopic, self::RigidCollar, self::RigidNeck, self::RigidMagnet, self::Tube, self::RigidRoundCollar, self::RigidRoundNeck, self::RigidFoldable, self::RigidBasket], true);
+    }
+
+    /**
+     * As peças que este modelo pode ter, nos cobrados por folha.
+     *
+     * @return list<string>
+     */
+    public function sheetPieceKeys(): array
+    {
+        return match ($this) {
+            self::RigidTelescopic => LiftOffLidPieces::KEYS,
+            self::RigidCollar, self::RigidNeck => [...LiftOffLidPieces::KEYS, ...CollarBoxPieces::KEYS],
+            self::Tube => RoundBoxPieces::KEYS,
+            self::RigidRoundCollar, self::RigidRoundNeck => [...RoundBoxPieces::KEYS, ...RoundBoxPieces::COLLAR_KEYS],
+            self::RigidFoldable => FoldableBoxPieces::KEYS,
+            self::RigidBasket => LiftOffLidPieces::BASE_KEYS,
+            self::RigidMagnet => [...LiftOffLidPieces::BASE_KEYS, ...MagnetBoxPieces::KEYS],
+            default => [],
+        };
+    }
+
+    /**
+     * As medidas informadas são as da BASE, e a tampa tem a mesma seção dela?
+     *
+     * É a família do colarinho inteira, quadrada e redonda.
+     */
+    public function measuresBase(): bool
+    {
+        return $this->isCollar();
     }
 
     /**
@@ -393,6 +464,13 @@ enum BoxModel: string
             self::RigidMagnet => 19.0,
             self::RigidMagnetSide => 22.0,
             self::RigidMagnetWrap => 21.0,
+
+            // Sem base para esquadrejar, mas com oito triângulos de cinza a
+            // posicionar nas abas e quatro colagens de dupla face.
+            self::RigidFoldable => 20.0,
+
+            // A tampa solta sem a tampa, mais prender a alça.
+            self::RigidBasket => 8.0,
 
             /*
              * Sem construção conhecida, não há tempo conhecido. 5 minutos é um

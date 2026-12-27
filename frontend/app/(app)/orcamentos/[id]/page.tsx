@@ -189,7 +189,7 @@ export default function OrcamentoPage() {
               valor={ROTULO_MODELO[q.specification.box_model] ?? q.specification.box_model}
             />
             <Linha
-              rotulo="Medidas internas"
+              rotulo={q.specification.dimensions_label ?? "Medidas internas"}
               valor={`${q.specification.width_mm} × ${q.specification.height_mm} × ${q.specification.depth_mm} mm`}
             />
             <Linha

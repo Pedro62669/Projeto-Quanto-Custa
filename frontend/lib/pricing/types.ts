@@ -23,6 +23,8 @@ export type BoxModel =
   | "rigid_magnet"
   | "rigid_magnet_side"
   | "rigid_magnet_wrap"
+  | "rigid_foldable"
+  | "rigid_basket"
   /**
    * Modelo livre: sem geometria. O usuário mede as peças e o motor soma.
    *
@@ -117,6 +119,13 @@ export interface Material {
    */
   cost_per_piece: number | null;
   cost_per_m3: number | null;
+
+  /** Valor da folha inteira; null sem a medida dela no cadastro. */
+  cost_per_sheet?: number | null;
+  sheet_width_mm?: number | null;
+  sheet_length_mm?: number | null;
+  /** Sentido da fibra: decide se a peça pode girar na folha. */
+  grain_direction?: string | null;
 
   /** Falso em ferragem e em bloco. Filtra quem pode virar peça medida em mm. */
   is_area_based: boolean;
@@ -245,6 +254,15 @@ export interface QuoteSpecification {
 
   /** Altura do pescoço à mostra (mm), na caixa com pescoço. Null = sugerida. */
   neck_height_mm?: number | null;
+
+  /** Corte, revestimento, margens e material por peça. Só nos modelos por folha. */
+  sheet_params?: SheetParams | null;
+
+  /**
+   * O material de cada peça em números, derivado de `sheet_params.materials`.
+   * Ausente = o padrão; null = peça que a pessoa tirou.
+   */
+  piece_costs?: Partial<Record<SheetPieceKey, PieceCost | null>>;
 
   /**
    * Lista de materiais — cartonagem rígida.
@@ -413,4 +431,177 @@ export interface PricingBreakdown {
 
   /** Quanto do preço é mão de obra (%). */
   labor_share_percent: number;
+
+  /** A ficha peça a peça; vazia fora dos modelos cobrados por folha. */
+  sheet_lines?: SheetPieceLine[];
+}
+
+/* ── Peças cobradas por folha ─────────────────────────────────────────────── */
+
+/** ⚠️ Espelha as KEYS de LiftOffLidPieces, CollarBoxPieces, MagnetBoxPieces e RoundBoxPieces. */
+export type SheetPieceKey =
+  | "base_board"
+  | "base_lining"
+  | "base_side"
+  | "base_side_1"
+  | "base_side_2"
+  | "base_side_3"
+  | "base_bottom"
+  | "base_single"
+  | "lid_board"
+  | "lid_lining"
+  | "lid_side"
+  | "lid_side_1"
+  | "lid_side_2"
+  | "lid_side_3"
+  | "lid_top"
+  | "lid_single"
+  | "collar_board"
+  | "collar_long_board"
+  | "collar_short_board"
+  | "collar_lining"
+  | "collar_side"
+  | "collar_single"
+  | "collar_strip"
+  | "collar_acetate"
+  | "cover_closure_board"
+  | "cover_top_board"
+  | "cover_spine_board"
+  | "cover_bottom_board"
+  | "cover_front_board"
+  | "cover_wrap"
+  | "cover_guard"
+  | "fold_side_board"
+  | "fold_flap_board"
+  | "fold_side_wrap"
+  | "fold_side_paper"
+  | "fold_tape"
+  | "base_disc_board"
+  | "base_disc_lining"
+  | "base_wall_board"
+  | "base_wall_lining"
+  | "base_wall_wrap"
+  | "base_disc_wrap"
+  | "lid_disc_board"
+  | "lid_disc_lining"
+  | "lid_wall_board"
+  | "lid_wall_lining"
+  | "lid_wall_wrap"
+  | "lid_disc_wrap";
+
+/** Uma parte da tira lateral: quantas vezes entra cada medida (0 a 2). */
+export interface SidePart {
+  /** K1, o comprimento do documento: a "Largura" do formulário. */
+  length: number;
+  /** K2, a largura do documento: a "Profundidade" do formulário. */
+  width: number;
+  /** K14, a virada. */
+  margin: number;
+}
+
+/** ⚠️ Espelha os DEFAULTS de LiftOffLidPieces, CollarBoxPieces, MagnetBoxPieces e RoundBoxPieces. O que faltar usa o padrão. */
+export interface SheetParams {
+  /** 1 = cruz (padrão); 2 = laterais em tira. */
+  base_cut?: 1 | 2;
+  lid_cut?: 1 | 2;
+  /** "split" = lateral e fundo (padrão); "single" = revestimento único. */
+  base_wrap?: "split" | "single";
+  lid_wrap?: "split" | "single";
+  base_lining_margin_mm?: number;
+  lid_lining_margin_mm?: number;
+  base_wrap_margin_mm?: number;
+  lid_wrap_margin_mm?: number;
+  die_cut_margin_mm?: number;
+  /** Colarinho: bandeja com fundo (padrão), só laterais ou acetato. */
+  collar_type?: "board" | "sides" | "acetate";
+  collar_cut?: 1 | 2;
+  /** "single" = único (padrão); "split" = interno e externo. */
+  collar_wrap?: "single" | "split";
+  /** Quanto o colarinho é menor que a caixa. */
+  collar_reduction_mm?: number;
+  /** Medidas do colarinho; null = a caixa menos a redução. */
+  collar_length_mm?: number | null;
+  collar_width_mm?: number | null;
+  collar_wrap_margin_mm?: number;
+  /** Capa da caixa ímã: 3, 4 (padrão) ou 5 partes. */
+  cover_parts?: 3 | 4 | 5;
+  /** Fechos superior e inferior; null = 30 mm, ou a altura da caixa se menor. */
+  cover_closure_mm?: number | null;
+  cover_front_mm?: number | null;
+  /** Lombada; null = a altura da caixa, que é também o máximo. */
+  cover_spine_mm?: number | null;
+  /** Quanto a capa passa da base: comprimento, tampa superior e inferior. */
+  cover_extra_length_mm?: number;
+  cover_extra_top_mm?: number;
+  cover_extra_bottom_mm?: number;
+  cover_wrap_margin_mm?: number;
+  /** Coifa: o vão entre dois painéis da capa. */
+  cover_gap_mm?: number;
+  /** Quanto a guarda é menor que a capa. */
+  cover_guard_reduction_mm?: number;
+  /** Caixa redonda (padrão) ou oval: nesta a profundidade é o diâmetro menor. */
+  round_shape?: "round" | "oval";
+  /** Virada da lateral externa; count 2 = em dobro. */
+  round_lid_fold_mm?: number;
+  round_lid_fold_count?: 1 | 2;
+  round_base_fold_mm?: number;
+  round_base_fold_count?: 1 | 2;
+  round_lid_disc_margin_mm?: number;
+  round_base_disc_margin_mm?: number;
+  round_disc_cut_margin_mm?: number;
+  round_board_overlap_mm?: number;
+  round_wrap_overlap_mm?: number;
+  /** Espessura do colarinho de papelão da redonda. */
+  round_collar_thickness_mm?: number;
+  /** Dobrável: abas das laterais de papelão (padrão) ou de papel. */
+  fold_side?: "board" | "paper";
+  /** Fechos e aba da lateral; null = automático. Fecho inferior zero = não tem. */
+  fold_closure_mm?: number | null;
+  fold_front_mm?: number | null;
+  fold_flap_mm?: number | null;
+  fold_extra_top_mm?: number;
+  fold_extra_bottom_mm?: number;
+  fold_wrap_margin_mm?: number;
+  fold_gap_mm?: number;
+  fold_guard_reduction_mm?: number;
+  fold_side_extra_mm?: number;
+  fold_flap_gap_mm?: number;
+  fold_side_wrap_margin_mm?: number;
+  /** A tira lateral em até 3 partes. Ausente ou vazia = tira inteira. */
+  base_side_parts?: SidePart[] | null;
+  lid_side_parts?: SidePart[] | null;
+  /** Material por peça. Ausente = padrão; null = sem esta peça. */
+  materials?: Partial<Record<SheetPieceKey, number | null>>;
+}
+
+export interface PieceCost {
+  cost_per_m2: number;
+  /** Null sem a medida da folha: a peça é cobrada por área mais perda. */
+  sheet_cost: number | null;
+  sheet_width_mm: number | null;
+  sheet_length_mm: number | null;
+  allow_rotation: boolean;
+}
+
+export interface SheetPiece {
+  key: SheetPieceKey;
+  group: "base" | "lid" | "collar";
+  role: "structure" | "lining" | "wrap";
+  name: string;
+  length_mm: number;
+  width_mm: number;
+  quantity: number;
+}
+
+export interface SheetPieceLine extends SheetPiece {
+  /** Falso = sem material, e por isso não cobrada. */
+  priced: boolean;
+  /** Cobrada por área porque o material não tem medida de folha. */
+  by_area: boolean;
+  per_sheet: number | null;
+  rotated: boolean;
+  /** Falso = maior que a folha. */
+  fits: boolean;
+  sheets: number | null;
+  cost_per_box: number;
 }

@@ -19,9 +19,15 @@ import {
   selectComponents,
   useQuoteStore,
 } from "@/store/useQuoteStore";
-import { isCollar, isMagnet, isRigid } from "@/lib/pricing/engine";
+import { acceptsHardware, isCollar, isRigid } from "@/lib/pricing/engine";
 import { formatCurrency } from "@/lib/rotulos";
 import type { ComponentInput, CradleType, Material } from "@/lib/pricing/types";
+
+/** A ferragem da cesta, com as quantidades por caixa do documento 3.8.1.10. */
+const FERRAGEM_DA_CESTA = [
+  { rotulo: "Alça", nome: /al[cç]a/i, quantidade: 2 },
+  { rotulo: "Rebite", nome: /rebite/i, quantidade: 4 },
+] as const;
 
 /**
  * A lista de materiais da cartonagem rígida.
@@ -62,7 +68,7 @@ export function ListaDeMateriais() {
    * revestir — a regra já estava escrita no enum BoxModel, no docblock de
    * `isRigid()`, e a tela não a respeitava.
    *
-   * FERRAGEM é da família ímã. O ímã fica embutido entre o cinza e o papel da
+   * FERRAGEM é da família ímã, da dobrável e da cesta (alça e rebites). O ímã fica embutido entre o cinza e o papel da
    * aba frontal; sem essa aba não há onde alojá-lo. Oferecer ferragem numa
    * caixa de envio convida a lançar um custo que a peça não tem, e o preço sai
    * plausível — que é o pior tipo de erro.
@@ -76,7 +82,7 @@ export function ListaDeMateriais() {
     isRigid(boxModel) && materiaisParaPapel(materiais, "wrap").length > 0;
 
   const podeFerragem =
-    isMagnet(boxModel) && materiaisParaPapel(materiais, "hardware").length > 0;
+    acceptsHardware(boxModel) && materiaisParaPapel(materiais, "hardware").length > 0;
 
   /*
    * O berço continua valendo para todo modelo, e isso é deliberado: espuma e
@@ -144,7 +150,29 @@ export function ListaDeMateriais() {
           />
         )}
 
-        {isMagnet(boxModel) && (
+        {/*
+          Achadas pelo NOME no cadastro. Sem achar, o botão não adivinha: pôr a
+          primeira ferragem da lista cobraria um ímã como se fosse a alça.
+        */}
+        {boxModel === "rigid_basket" &&
+          FERRAGEM_DA_CESTA.map(({ rotulo, nome, quantidade }) => {
+            const material = materiaisParaPapel(materiais, "hardware").find((m) => nome.test(m.name));
+
+            return (
+              <BotaoAdicionar
+                key={rotulo}
+                rotulo={rotulo}
+                habilitado={material !== undefined}
+                motivo={`Cadastre um material cotado por peça com "${rotulo.toLowerCase()}" no nome.`}
+                onClick={() =>
+                  material &&
+                  addComponent("hardware", { material_id: material.id, quantity: quantidade })
+                }
+              />
+            );
+          })}
+
+        {acceptsHardware(boxModel) && (
           <BotaoAdicionar
             rotulo="Ferragem"
             habilitado={podeFerragem}

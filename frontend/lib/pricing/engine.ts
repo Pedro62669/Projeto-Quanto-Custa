@@ -1,3 +1,15 @@
+import { collarBoxPieces, collarHeight, collarInterior, collarMeasures, neckHeight } from "./collar-box";
+import { foldableBoxPieces } from "./foldable-box";
+import { basePiecesAlone, liftOffLidPieces, WITHOUT_DEFAULT_MATERIAL } from "./lift-off-lid";
+import { magnetBoxPieces } from "./magnet-box";
+import {
+  isOval,
+  roundBoxPieces,
+  roundCollarBoxPieces,
+  roundCollarInterior,
+} from "./round-box";
+import { round } from "./round";
+import { sheetLine } from "./sheet-yield";
 import type {
   BoxModel,
   CradleType,
@@ -8,9 +20,12 @@ import type {
   EfficiencyPercent,
   EfficiencyScenarioResult,
   Material,
+  PieceCost,
   PricingBreakdown,
   PricingMode,
   QuoteSpecification,
+  SheetPiece,
+  SheetPieceLine,
 } from "./types";
 
 /**
@@ -28,7 +43,7 @@ import type {
  *     o usuário se a API responder com uma versão diferente (motor defasado
  *     após um deploy parcial).
  */
-export const ENGINE_VERSION = "1.5.0";
+export const ENGINE_VERSION = "1.14.0";
 
 const MM2_PER_M2 = 1_000_000;
 const MM3_PER_M3 = 1_000_000_000;
@@ -84,6 +99,32 @@ export function isCylindrical(model: BoxModel): boolean {
   return model === "tube" || model === "rigid_round_collar" || model === "rigid_round_neck";
 }
 
+/**
+ * O material deste modelo é cobrado por FOLHA, peça a peça?
+ * ⚠️ Espelha BoxModel::usesSheetPieces() do PHP.
+ */
+export function usesSheetPieces(model: BoxModel): boolean {
+  return (
+    model === "rigid_telescopic" ||
+    measuresBase(model) ||
+    model === "rigid_magnet" ||
+    model === "rigid_foldable" ||
+    model === "rigid_basket" ||
+    model === "tube"
+  );
+}
+
+/**
+ * As medidas informadas são as da base, e a tampa tem a mesma seção dela?
+ * ⚠️ Espelha BoxModel::measuresBase() do PHP.
+ */
+export function measuresBase(model: BoxModel): boolean {
+  return isCollar(model);
+}
+
+/** Quanto a tampa solta passa da base (K7). ⚠️ Espelha LIFT_OFF_LID_EXTRA_MM. */
+const LIFT_OFF_LID_EXTRA_MM = 5;
+
 /** Modelos que têm uma tampa como peça separada. */
 export function hasSeparateLid(model: BoxModel): boolean {
   return (
@@ -104,6 +145,7 @@ export function isBook(model: BoxModel): boolean {
   return (
     model === "rigid_book" ||
     model === "rigid_book_flap" ||
+    model === "rigid_foldable" ||
     isMagnet(model)
   );
 }
@@ -115,6 +157,15 @@ export function isMagnet(model: BoxModel): boolean {
     model === "rigid_magnet_side" ||
     model === "rigid_magnet_wrap"
   );
+}
+
+/**
+ * A caixa comporta ferragem? A ímã; a cesta, pela alça e pelos rebites; e a
+ * dobrável, que costuma fechar com ímã — o documento dela não o lista, então
+ * nada é sugerido.
+ */
+export function acceptsHardware(model: BoxModel): boolean {
+  return isMagnet(model) || model === "rigid_foldable" || model === "rigid_basket";
 }
 
 /** A capa tem um quarto painel que fecha a lateral aberta (só o livro). */
@@ -227,7 +278,13 @@ export function bookLayout(
  * vincada que se sustenta sozinha. ⚠️ Espelha BoxModel::isRigid() do PHP.
  */
 export function isRigid(model: BoxModel): boolean {
-  return model === "rigid_telescopic" || isCollar(model) || isBook(model);
+  return (
+    model === "rigid_telescopic" ||
+    model === "tube" ||
+    model === "rigid_basket" ||
+    isCollar(model) ||
+    isBook(model)
+  );
 }
 
 /**
@@ -426,13 +483,21 @@ export function defaultLidDimensions(
 ): LidDimensions | null {
   if (!hasSeparateLid(model)) return null;
 
+  // Com colarinho, a tampa tem a seção da base; a altura sugerida também.
+  if (measuresBase(model)) return { widthMm, depthMm, heightMm };
+
   // A tampa encaixa POR FORA da base: vence a folga de encaixe e a espessura
   // das paredes dela própria.
-  const folga = 2 * LID_CLEARANCE_MM + 2 * thicknessMm;
+  // A tampa solta é exceção: usa o acréscimo fixo do documento 3.8.1.3.
+  const folga =
+    model === "rigid_telescopic" || model === "tube"
+      ? LIFT_OFF_LID_EXTRA_MM
+      : 2 * LID_CLEARANCE_MM + 2 * thicknessMm;
 
   // Num cilindro largura e profundidade são o mesmo diâmetro; devolver
   // valores diferentes produziria uma tampa oval.
-  const baseDepth = isCylindrical(model) ? widthMm : depthMm;
+  // A caixa redonda pode ser oval: quem iguala os dois eixos dela é o motor.
+  const baseDepth = isCylindrical(model) && model !== "tube" ? widthMm : depthMm;
 
   // No colarinho base e tampa dividem a caixa fechada ao meio — e, com
   // pescoço, o que sobra depois dele. A caixa fechada é o vão mais três
@@ -596,6 +661,11 @@ export function resolveLidDimensions(
   const padrao = defaultLidDimensions(model, widthMm, heightMm, depthMm, thicknessMm);
 
   if (!padrao) return null;
+
+  // A seção não é escolha: é a mesma da base.
+  if (measuresBase(model)) {
+    return { ...padrao, heightMm: overrides.lid_height_mm ?? padrao.heightMm };
+  }
 
   return {
     widthMm: overrides.lid_width_mm ?? padrao.widthMm,
@@ -815,6 +885,9 @@ export function blankDimensions(
       return { width: widest, height: totalArea / widest };
     }
 
+    // Só existem na cobrança por folha: ver foldableBoxPieces() e basePiecesAlone().
+    case "rigid_foldable":
+    case "rigid_basket":
     case "free":
       /*
        * O modelo livre não tem planificação — chegar aqui é erro de quem
@@ -1128,6 +1201,10 @@ export function calculatePricing({
   let grossWrapAreaPerUnit: number;
   let wrapCost: number;
   let netCollarWrapAreaPerUnit = 0;
+  let sheetLines: SheetPieceLine[] = [];
+
+  // O vão que o berço veste; só o colarinho o tem diferente do informado.
+  let vao = { width: spec.width_mm, height: spec.height_mm, depth: spec.depth_mm };
 
   if (isFree(spec.box_model)) {
     /*
@@ -1152,6 +1229,119 @@ export function calculatePricing({
     netWrapAreaPerUnit = consumo.wrapNetM2;
     grossWrapAreaPerUnit = consumo.wrapGrossM2;
     wrapCost = consumo.wrapCost;
+  } else if (usesSheetPieces(spec.box_model)) {
+    /*
+     * Cobrado por FOLHA: a caixa é uma lista de peças, cada uma com o próprio
+     * material, e o custo é a parte da folha que ela gasta.
+     */
+    lid = resolveLidDimensions(
+      spec.box_model,
+      spec.width_mm,
+      spec.height_mm,
+      spec.depth_mm,
+      0,
+      spec,
+    );
+
+    let pecas: SheetPiece[];
+
+    if (spec.box_model === "rigid_magnet") {
+      // A tampa é a capa: não há peça de tampa com medidas próprias.
+      pecas = magnetBoxPieces(spec.width_mm, spec.height_mm, spec.depth_mm, spec.sheet_params);
+    } else if (spec.box_model === "rigid_foldable") {
+      pecas = foldableBoxPieces(spec.width_mm, spec.height_mm, spec.depth_mm, spec.sheet_params);
+    } else if (spec.box_model === "rigid_basket") {
+      pecas = basePiecesAlone(spec.width_mm, spec.height_mm, spec.depth_mm, spec.sheet_params);
+    } else if (!lid) {
+      throw new Error("Este modelo precisa de uma tampa.");
+    } else if (isCollar(spec.box_model) && isCylindrical(spec.box_model)) {
+      const t = material.thickness_mm ?? 0;
+      // As mesmas regras do colarinho quadrado, logo abaixo.
+      const comPescoco = isNeck(spec.box_model);
+      const acima =
+        lid.heightMm +
+        (comPescoco ? neckHeight(spec.height_mm, lid.heightMm, spec.neck_height_mm) : 0);
+
+      if (!isOval(spec.box_model, spec.sheet_params)) lid = { ...lid, depthMm: lid.widthMm };
+
+      vao = roundCollarInterior(
+        spec.width_mm,
+        spec.height_mm,
+        spec.depth_mm,
+        acima,
+        t,
+        spec.sheet_params,
+      );
+      pecas = roundCollarBoxPieces(
+        spec.width_mm,
+        spec.height_mm,
+        spec.depth_mm,
+        lid.heightMm,
+        collarHeight(spec.height_mm, acima, comPescoco ? null : spec.collar_height_mm, t),
+        spec.sheet_params,
+      );
+    } else if (measuresBase(spec.box_model)) {
+      const t = material.thickness_mm ?? 0;
+      // Com pescoço a tampa para antes, e o colarinho cresce o que fica à mostra.
+      const comPescoco = isNeck(spec.box_model);
+      const acima =
+        lid.heightMm +
+        (comPescoco ? neckHeight(spec.height_mm, lid.heightMm, spec.neck_height_mm) : 0);
+      const colarinho = collarMeasures(
+        spec.width_mm,
+        spec.height_mm,
+        spec.depth_mm,
+        acima,
+        comPescoco ? null : spec.collar_height_mm,
+        t,
+        spec.sheet_params,
+      );
+
+      vao = collarInterior(spec.height_mm, acima, colarinho, t, spec.sheet_params);
+      pecas = collarBoxPieces(
+        spec.width_mm,
+        spec.height_mm,
+        spec.depth_mm,
+        lid.heightMm,
+        colarinho,
+        spec.sheet_params,
+      );
+    } else if (spec.box_model === "tube") {
+      // Redonda: um diâmetro só, seja qual for a profundidade recebida.
+      if (!isOval(spec.box_model, spec.sheet_params)) {
+        lid = { ...lid, depthMm: lid.widthMm };
+        vao = { ...vao, depth: vao.width };
+      }
+
+      pecas = roundBoxPieces(
+        spec.width_mm,
+        spec.height_mm,
+        spec.depth_mm,
+        lid,
+        spec.sheet_params,
+      );
+    } else {
+      pecas = liftOffLidPieces(
+        spec.width_mm,
+        spec.height_mm,
+        spec.depth_mm,
+        lid,
+        spec.sheet_params,
+      );
+    }
+
+    const consumo = sheetConsumption(spec, material, pecas);
+
+    sheetLines = consumo.lines;
+    netAreaPerUnit = consumo.structure.net;
+    grossAreaPerUnit = consumo.structure.gross;
+    materialCost = consumo.structure.cost;
+    netWrapAreaPerUnit = consumo.wrap.net;
+    wrapCost = consumo.wrap.cost;
+    netCollarWrapAreaPerUnit = consumo.collarWrapNet;
+
+    // São várias chapas, e não uma planificação: ver o modelo livre.
+    blank = { width: 0, height: 0 };
   } else {
     // A tampa é resolvida ANTES do plano de corte: o consumo de material precisa
     // refletir a tampa REAL, não a sugerida.
@@ -1270,9 +1460,9 @@ export function calculatePricing({
   if (spec.cradle) {
     const c = cradleConsumption(
       spec.cradle.type,
-      spec.width_mm,
-      spec.height_mm,
-      spec.depth_mm,
+      vao.width,
+      vao.height,
+      vao.depth,
       spec.cradle.rows,
       spec.cradle.columns,
       spec.cradle.height_ratio,
@@ -1409,7 +1599,121 @@ export function calculatePricing({
 
     labor_share_percent:
       unit_price > 0 ? round((laborCost / unit_price) * 100, 2) : 0,
+
+    sheet_lines: sheetLines,
   };
+}
+
+/** Um material que só tem o custo por m²: cobrado por área mais perda. */
+const semFolha = (cost_per_m2: number): PieceCost => ({
+  cost_per_m2,
+  sheet_cost: null,
+  sheet_width_mm: null,
+  sheet_length_mm: null,
+  allow_rotation: true,
+});
+
+/**
+ * Soma as peças cobradas por folha.
+ *
+ * ⚠️ Espelha PricingEngine::sheetConsumption(), na mesma ordem de contas — ver
+ * lá por que a perda percentual não entra e o que acontece sem medida de folha.
+ */
+function sheetConsumption(
+  spec: QuoteSpecification,
+  material: Material,
+  pieces: SheetPiece[],
+) {
+  const structure = { net: 0, gross: 0, cost: 0 };
+  const wrap = { net: 0, gross: 0, cost: 0 };
+  let collarWrapNet = 0;
+  const lines: SheetPieceLine[] = [];
+  const escolhidos = spec.piece_costs ?? {};
+
+  for (const peca of pieces) {
+    const ehPapelao = peca.role === "structure";
+    const soma = ehPapelao ? structure : wrap;
+    let custo: PieceCost | null;
+
+    if (escolhidos[peca.key] !== undefined) {
+      custo = escolhidos[peca.key] ?? null;
+    } else if (ehPapelao) {
+      if (material.cost_per_m2 === null) {
+        throw new Error(
+          `"${material.name}" é cotado por peça ou por bloco e não tem custo por m². ` +
+            "Escolha um material medido em área, como papelão ou papel.",
+        );
+      }
+      custo = semFolha(material.cost_per_m2);
+    } else {
+      // O colarinho usa o forro dele, ou o da caixa.
+      const porM2 =
+        WITHOUT_DEFAULT_MATERIAL.includes(peca.key)
+          ? null
+          : peca.group === "collar"
+            ? (spec.collar_wrap_cost_per_m2 ?? spec.wrap_cost_per_m2)
+            : spec.wrap_cost_per_m2;
+
+      custo = porM2 == null ? null : semFolha(porM2);
+    }
+
+    const linha: SheetPieceLine = {
+      ...peca,
+      length_mm: round(peca.length_mm, 2),
+      width_mm: round(peca.width_mm, 2),
+      priced: custo !== null,
+      by_area: false,
+      per_sheet: null,
+      rotated: false,
+      fits: true,
+      sheets: null,
+      cost_per_box: 0,
+    };
+
+    lines.push(linha);
+    if (custo === null) continue;
+
+    const area = ((peca.length_mm * peca.width_mm) / MM2_PER_M2) * peca.quantity;
+    let bruta: number;
+    let valor: number;
+
+    if (custo.sheet_cost === null || !custo.sheet_width_mm || !custo.sheet_length_mm) {
+      linha.by_area = true;
+      bruta = area * (1 + spec.waste_percent / 100);
+      valor = bruta * custo.cost_per_m2;
+    } else {
+      const folha = sheetLine({
+        piece_width_mm: peca.width_mm,
+        piece_length_mm: peca.length_mm,
+        quantity_per_box: peca.quantity,
+        order_quantity: spec.quantity,
+        sheet_width_mm: custo.sheet_width_mm,
+        sheet_length_mm: custo.sheet_length_mm,
+        sheet_cost: custo.sheet_cost,
+        allow_rotation: custo.allow_rotation,
+      });
+
+      linha.per_sheet = folha.per_sheet;
+      linha.rotated = folha.rotated;
+      linha.fits = folha.fits;
+      linha.sheets = folha.sheets;
+
+      bruta =
+        (((custo.sheet_width_mm * custo.sheet_length_mm) / MM2_PER_M2) * peca.quantity) /
+        folha.per_sheet;
+      valor = (peca.quantity * custo.sheet_cost) / folha.per_sheet;
+    }
+
+    linha.cost_per_box = round(valor, 4);
+    // O forro do colarinho tem área à parte no resultado; o custo soma junto.
+    if (!ehPapelao && peca.group === "collar") collarWrapNet += area;
+    else soma.net += area;
+
+    soma.gross += bruta;
+    soma.cost += valor;
+  }
+
+  return { structure, wrap, collarWrapNet, lines };
 }
 
 /**
@@ -1487,6 +1791,15 @@ export function roundWrapPiece(diametroInterno: number, altura: number, t: numbe
 }
 
 /**
+ * Valores unitários com 4 casas: uma embalagem pode custar R$ 0,0842 e ser
+ * multiplicada por 50.000 unidades — arredondar para centavos aqui distorceria
+ * o total em centenas de reais.
+ */
+function money(value: number, precision = 4): number {
+  return round(value, precision);
+}
+
+/**
  * As alturas da família do colarinho que valem para o modelo escolhido.
  *
  * ⚠️ Espelha PricingInput::fromValidated(): cada medida só vale no modelo que
@@ -1498,33 +1811,4 @@ function alturasDoColarinho(spec: AlturasDoColarinho & { box_model: BoxModel }):
       isCollar(spec.box_model) && !isNeck(spec.box_model) ? (spec.collar_height_mm ?? null) : null,
     neck_height_mm: isNeck(spec.box_model) ? (spec.neck_height_mm ?? null) : null,
   };
-}
-
-function round(value: number, precision: number): number {
-  if (!Number.isFinite(value)) return value;
-
-  const sinal = value < 0 ? -1 : 1;
-  const abs = Math.abs(value);
-
-  // Números muito grandes/pequenos já vêm em notação exponencial e
-  // quebrariam a concatenação; nesses casos o método aritmético basta.
-  if (abs.toString().includes("e")) {
-    const factor = 10 ** precision;
-    return Math.round(value * factor) / factor;
-  }
-
-  const deslocado = Number(`${abs}e${precision}`);
-
-  // Math.round arredonda 0,5 para cima; com o sinal aplicado por fora, o
-  // resultado é "meio para longe do zero", igual ao PHP.
-  return sinal * Number(`${Math.round(deslocado)}e${-precision}`);
-}
-
-/**
- * Valores unitários com 4 casas: uma embalagem pode custar R$ 0,0842 e ser
- * multiplicada por 50.000 unidades — arredondar para centavos aqui distorceria
- * o total em centenas de reais.
- */
-function money(value: number, precision = 4): number {
-  return round(value, precision);
 }

@@ -200,6 +200,26 @@ class Material extends Model
     }
 
     /**
+     * Quanto custa UMA folha inteira, ou null sem a medida dela cadastrada.
+     *
+     * O lote manda quando existe: é o valor da nota com o frete, por folha. Sem
+     * lote, a folha vale a área dela pelo R$/m² do cadastro.
+     *
+     * Null e não exceção: folha sem medida é cadastro incompleto, e quem pede
+     * decide se avisa o usuário ou cai para a conta por área.
+     */
+    public function costPerSheet(): ?float
+    {
+        $area = $this->sheetAreaM2();
+
+        if ($area === null) {
+            return null;
+        }
+
+        return $this->lotUnitCost() ?? $this->costPerSquareMeter() * $area;
+    }
+
+    /**
      * Custo de UMA peça de ferragem.
      *
      * Espelho de costPerSquareMeter() para o outro regime de cobrança: aqui o

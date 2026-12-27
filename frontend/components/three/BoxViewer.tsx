@@ -22,6 +22,7 @@ import {
 } from "./BoxMesh";
 import { Slider } from "@/components/ui/slider";
 import { isCylindrical } from "@/lib/pricing/engine";
+import { isOval } from "@/lib/pricing/round-box";
 import type { BoxModel } from "@/lib/pricing/types";
 
 export interface BoxViewerProps extends BoxMeshProps {
@@ -490,10 +491,12 @@ function DimensionBadge({
   heightMm,
   depthMm,
   boxModel,
-}: Pick<BoxMeshProps, "widthMm" | "heightMm" | "depthMm" | "boxModel">) {
+  sheetParams,
+}: Pick<BoxMeshProps, "widthMm" | "heightMm" | "depthMm" | "boxModel" | "sheetParams">) {
   // Num cilindro a profundidade não é uma medida do produto — é o próprio
   // diâmetro repetido. Exibi-la sugeriria um grau de liberdade que não existe.
-  const legenda = isCylindrical(boxModel ?? "rsc")
+  const modelo = boxModel ?? "rsc";
+  const legenda = isCylindrical(modelo) && !isOval(modelo, sheetParams)
     ? `Ø${widthMm} × ${heightMm} mm`
     : `${widthMm} × ${heightMm} × ${depthMm} mm`;
 

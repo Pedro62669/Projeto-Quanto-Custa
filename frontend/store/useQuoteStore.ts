@@ -5,10 +5,14 @@ import {
   calculatePricing,
   ENGINE_VERSION,
   isFree,
-  isMagnet,
+  acceptsHardware,
   isRigid,
   isCollar,
+  isCylindrical,
+  usesSheetPieces,
 } from "@/lib/pricing/engine";
+import { SHEET_PIECE_KEYS, WITHOUT_DEFAULT_MATERIAL } from "@/lib/pricing/lift-off-lid";
+import { isOval } from "@/lib/pricing/round-box";
 import type {
   BoxModel,
   ComponentInput,
@@ -52,6 +56,7 @@ const DEFAULT_SPEC: QuoteSpecification = {
   lid_height_mm: null,
   collar_height_mm: null,
   neck_height_mm: null,
+  sheet_params: null,
 };
 
 /* ── Peças do modelo livre ────────────────────────────────────────────────── */
@@ -219,7 +224,7 @@ function paraOMotor(
   spec: QuoteSpecification,
 ): Pick<
   QuoteSpecification,
-  "wrap_cost_per_m2" | "collar_wrap_cost_per_m2" | "hardware" | "cradle"
+  "wrap_cost_per_m2" | "collar_wrap_cost_per_m2" | "hardware" | "cradle" | "piece_costs"
 > {
   const acha = (id: number) => materiais.find((m) => m.id === id);
 
@@ -229,6 +234,13 @@ function paraOMotor(
   const cradleMaterial = cradle ? acha(cradle.material_id) : undefined;
 
   return {
+    piece_costs: custoDasPecas(
+      spec,
+      wrap?.material_id ?? null,
+      collarWrap?.material_id ?? null,
+      acha,
+    ),
+
     wrap_cost_per_m2: wrap ? (acha(wrap.material_id)?.cost_per_m2 ?? null) : null,
 
     // Sem material próprio, null: o motor reveste o colarinho com o papel da
@@ -273,6 +285,52 @@ function paraOMotor(
           }
         : null,
   };
+}
+
+/**
+ * O material de cada peça, nos modelos cobrados por folha.
+ *
+ * ⚠️ Espelha QuoteController::resolveSheetMaterials(): sem escolha própria, o
+ * papelão usa o da caixa, os revestimentos usam o papel dela, e os do colarinho
+ * o forro dele, quando há. Null = sem material, e a peça não é cobrada.
+ */
+function custoDasPecas(
+  spec: QuoteSpecification,
+  revestimentoId: number | null,
+  forroId: number | null,
+  acha: (id: number) => Material | undefined,
+): QuoteSpecification["piece_costs"] {
+  if (!usesSheetPieces(spec.box_model)) return undefined;
+
+  const escolhidos = spec.sheet_params?.materials ?? {};
+  const saida: NonNullable<QuoteSpecification["piece_costs"]> = {};
+
+  for (const chave of SHEET_PIECE_KEYS) {
+    const padrao = chave.endsWith("_board")
+      ? spec.material_id
+      : WITHOUT_DEFAULT_MATERIAL.includes(chave)
+        ? null
+        : chave.startsWith("collar_")
+          ? (forroId ?? revestimentoId)
+          : revestimentoId;
+    const escolhido = escolhidos[chave];
+    const id = escolhido === undefined ? padrao : escolhido;
+    const material = id === null ? undefined : acha(id);
+
+    if (id === null) {
+      saida[chave] = null;
+    } else if (material && material.cost_per_m2 !== null) {
+      saida[chave] = {
+        cost_per_m2: material.cost_per_m2,
+        sheet_cost: material.cost_per_sheet ?? null,
+        sheet_width_mm: material.sheet_width_mm ?? null,
+        sheet_length_mm: material.sheet_length_mm ?? null,
+        allow_rotation: (material.grain_direction ?? "none") === "none",
+      };
+    }
+  }
+
+  return saida;
 }
 
 function calculaPreview(
@@ -366,7 +424,11 @@ interface QuoteState {
   selectBoxModel: (model: BoxModel) => void;
 
   // ── Lista de materiais: revestimento, ferragem, berço ───────────────────
-  addComponent: (role: ComponentInput["role"]) => void;
+  addComponent: (
+    role: ComponentInput["role"],
+    /** O material e a quantidade já escolhidos: a alça e o rebite da cesta. */
+    inicial?: { material_id: number; quantity: number },
+  ) => void;
   removeComponent: (id: string) => void;
   updateComponent: (id: string, patch: Partial<ComponentInput>) => void;
 
@@ -574,13 +636,13 @@ export const useQuoteStore = create<QuoteState>()(
        * O custo fica preso num preço que parece certo.
        *
        * As mesmas regras dos botões, e do mesmo lugar — revestimento é de
-       * cartonagem rígida, ferragem é da família ímã. Berço fica: espuma serve
+       * cartonagem rígida, ferragem é da família ímã, da dobrável e da cesta. Berço fica: espuma serve
        * tanto para acomodar joia quanto para proteger peça frágil no envio.
        */
       const compativeis = (spec.components ?? []).filter((c) => {
         if (c.role === "wrap") return isRigid(model);
         if (c.role === "collar_wrap") return isCollar(model);
-        if (c.role === "hardware") return isMagnet(model);
+        if (c.role === "hardware") return acceptsHardware(model);
 
         return true;
       });
@@ -588,6 +650,10 @@ export const useQuoteStore = create<QuoteState>()(
       get().updateSpec({
         box_model: model,
         components: compativeis,
+        // Um diâmetro só: a profundidade do modelo anterior sairia no PDF.
+        ...(isCylindrical(model) && !isOval(model, spec.sheet_params)
+          ? { depth_mm: spec.width_mm }
+          : {}),
         ...(primeira ? { custom_parts: [primeira] } : {}),
       });
     },
@@ -601,7 +667,7 @@ export const useQuoteStore = create<QuoteState>()(
      * duas linhas de revestimento mostrariam dois custos onde só um seria
      * cobrado.
      */
-    addComponent(role) {
+    addComponent(role, inicial) {
       const { materials, spec } = get();
       const atuais = spec.components ?? [];
 
@@ -616,6 +682,7 @@ export const useQuoteStore = create<QuoteState>()(
         material_id: material.id,
         role,
         quantity: role === "hardware" ? 1 : null,
+        ...inicial,
       };
 
       const semOsUnicos =
@@ -906,6 +973,7 @@ export const selectDimensions = (s: QuoteState) => ({
   // Idem para as alturas da família do colarinho.
   collarHeightMm: s.spec.collar_height_mm ?? null,
   neckHeightMm: s.spec.neck_height_mm ?? null,
+  sheetParams: s.spec.sheet_params ?? null,
 });
 
 export const selectActiveMaterial = (s: QuoteState) =>

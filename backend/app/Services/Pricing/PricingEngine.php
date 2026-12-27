@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Pricing;
 
+use App\Enums\BoxModel;
 use App\Enums\CradleType;
 
 /**
@@ -44,6 +45,30 @@ final class PricingEngine
      * orçamento já gravado escolheu outro modelo, e para esses o caminho é o
      * mesmo bit a bit — o BlankCalculator continua sendo quem responde.
      *
+     * 1.13.0 — entra a caixa dobrável (documento 3.8.1.5). Nenhum preço anterior
+     * muda.
+     *
+     * 1.12.0 — a redonda com pescoço também sai por folha, com as peças da
+     * redonda com colarinho.
+     *
+     * 1.11.0 — a redonda com colarinho sai por folha, medida pela base, e pode
+     * ser oval ou ter colarinho de acetato (documento 3.8.1.4).
+     *
+     * 1.10.0 — o tubo vira a caixa redonda ou oval do documento 3.8.1.4: por
+     * folha, com revestimento por dentro e por fora.
+     *
+     * 1.9.0 — a caixa com pescoço entra na cobrança por folha, com as peças do
+     * colarinho e as medidas da base.
+     *
+     * 1.8.0 — a caixa ímã entra na cobrança por folha, com a tampa em 3, 4 ou 5
+     * partes. As de abas laterais e de aba envolvente seguem na conta por área.
+     *
+     * 1.7.0 — a tampa solta com colarinho entra na cobrança por folha, e as
+     * medidas dela passam a ser as da base, e não as do vão.
+     *
+     * 1.6.0 — a tampa solta passa a ser cobrada por folha, peça a peça, com o
+     * acréscimo da tampa do documento 3.8.1.3. Muda o preço desse modelo.
+     *
      * 1.5.0 — frações de insumo e de mão de obra sobre o preço. Minor porque
      * nenhum valor existente se move: são dois campos NOVOS, derivados dos que
      * já estavam no resultado.
@@ -54,7 +79,7 @@ final class PricingEngine
      * sempre recebeu. Cadastrar um lote muda o preço da caixa sem mudar uma
      * linha do cálculo, e é essa fronteira que mantém a paridade possível.
      */
-    public const VERSION = '1.5.0';
+    public const VERSION = '1.14.0';
 
     private const MINUTES_PER_HOUR = 60.0;
 
@@ -62,6 +87,11 @@ final class PricingEngine
     {
         $material = $input->material;
         $settings = $input->settings;
+
+        $sheetLines = [];
+
+        // O vão que o berço veste; só o colarinho o tem diferente do informado.
+        $vao = ['width' => $input->widthMm, 'height' => $input->heightMm, 'depth' => $input->depthMm];
 
         // ── 1. Geometria: quanto material a peça consome ────────────────────
         if ($input->boxModel->isFree()) {
@@ -98,6 +128,88 @@ final class PricingEngine
             $wrapCost = $consumo['wrap_cost'];
 
             $netCollarWrapAreaPerUnit = 0.0;
+        } elseif ($input->boxModel->usesSheetPieces()) {
+            /*
+             * Cobrado por FOLHA: a caixa é uma lista de peças, cada uma com o
+             * próprio material, e o custo é a parte da folha que ela gasta. Ver
+             * LiftOffLidPieces e SheetYieldCalculator.
+             */
+            $lid = (new BlankCalculator)->resolveLidDimensions(
+                $input->boxModel, $input->widthMm, $input->heightMm, $input->depthMm,
+                ['width' => $input->lidWidthMm, 'depth' => $input->lidDepthMm, 'height' => $input->lidHeightMm],
+            );
+
+            // Redonda: um diâmetro só, seja qual for a profundidade recebida.
+            if ($input->boxModel->isCylindrical() && ! RoundBoxPieces::isOval($input->sheetParams)) {
+                $lid['depth'] = $lid['width'];
+                $vao['depth'] = $vao['width'];
+            }
+
+            $t = $material->thickness_mm ?? 0.0;
+
+            // Do alto da base ao topo da caixa fechada: com pescoço, a tampa para
+            // antes, e o colarinho cresce o que fica à mostra. Nela a altura do
+            // colarinho não se escolhe: ele vai sempre até o teto.
+            $acima = $lid === null ? 0.0 : $lid['height'] + ($input->boxModel->isNeck()
+                ? CollarBoxPieces::neck($input->heightMm, $lid['height'], $input->neckHeightMm)
+                : 0.0);
+            $alturaColarinho = $input->boxModel->isNeck() ? null : $input->collarHeightMm;
+
+            if ($input->boxModel->isCollar() && $input->boxModel->isCylindrical()) {
+                $vao = RoundBoxPieces::interior(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $acima, $t, $input->sheetParams,
+                );
+
+                $pecas = RoundBoxPieces::withCollar(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $lid['height'],
+                    CollarBoxPieces::height($input->heightMm, $acima, $alturaColarinho, $t),
+                    $input->sheetParams,
+                );
+            } elseif ($input->boxModel->measuresBase()) {
+                $colarinho = CollarBoxPieces::collar(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $acima,
+                    $alturaColarinho, $t, $input->sheetParams,
+                );
+
+                $vao = CollarBoxPieces::interior($input->heightMm, $acima, $colarinho, $t, $input->sheetParams);
+
+                $pecas = CollarBoxPieces::pieces(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $lid['height'], $colarinho, $input->sheetParams,
+                );
+            } elseif ($input->boxModel === BoxModel::RigidMagnet) {
+                $pecas = MagnetBoxPieces::pieces(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $input->sheetParams,
+                );
+            } elseif ($input->boxModel === BoxModel::RigidFoldable) {
+                $pecas = FoldableBoxPieces::pieces(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $input->sheetParams,
+                );
+            } elseif ($input->boxModel === BoxModel::RigidBasket) {
+                $pecas = LiftOffLidPieces::baseAlone(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $input->sheetParams,
+                );
+            } elseif ($input->boxModel === BoxModel::Tube) {
+                $pecas = RoundBoxPieces::pieces(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $lid, $input->sheetParams,
+                );
+            } else {
+                $pecas = LiftOffLidPieces::pieces(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $lid, $input->sheetParams,
+                );
+            }
+
+            $consumo = $this->sheetConsumption($input, $pecas);
+
+            $sheetLines = $consumo['lines'];
+            $netAreaPerUnit = $consumo['structure_net_m2'];
+            $grossAreaPerUnit = $consumo['structure_gross_m2'];
+            $materialCost = $consumo['structure_cost'];
+            $netWrapAreaPerUnit = $consumo['wrap_net_m2'];
+            $wrapCost = $consumo['wrap_cost'];
+            $netCollarWrapAreaPerUnit = $consumo['collar_wrap_net_m2'];
+
+            // São várias chapas, e não uma planificação: ver o modelo livre.
+            $blank = ['width' => 0.0, 'height' => 0.0];
         } else {
             $blankCalculator = new BlankCalculator(
                 thicknessMm: $material->thickness_mm ?? 0.0,
@@ -225,9 +337,9 @@ final class PricingEngine
 
             $consumo = (new CradleCalculator)->consumption(
                 type: $cradleType,
-                widthMm: $input->widthMm,
-                heightMm: $input->heightMm,
-                depthMm: $input->depthMm,
+                widthMm: $vao['width'],
+                heightMm: $vao['height'],
+                depthMm: $vao['depth'],
                 rows: $input->cradle['rows'],
                 columns: $input->cradle['columns'],
                 heightRatio: $input->cradle['height_ratio'],
@@ -374,6 +486,8 @@ final class PricingEngine
             laborSharePercent: $unitPrice > 0
                 ? round($laborCost / $unitPrice * 100, 2)
                 : 0.0,
+
+            sheetLines: $sheetLines,
         );
     }
 
@@ -437,6 +551,106 @@ final class PricingEngine
         }
 
         return $totais;
+    }
+
+    /**
+     * Soma as peças cobradas por folha.
+     *
+     * O custo de cada uma é a fração da folha que ela gasta (valor ÷ rende). A
+     * perda do corte já está aí, então `waste_percent` NÃO entra — somá-lo
+     * cobraria a mesma sobra duas vezes.
+     *
+     * Sem a medida da folha no cadastro não há rendimento a calcular, e a linha
+     * volta à conta antiga: área mais perda, com `by_area` para a tela pedir o
+     * cadastro. Recusar deixaria sem preço quem ainda não preencheu a folha.
+     *
+     * @param  list<array<string, mixed>>  $pieces
+     * @return array<string, mixed>
+     */
+    private function sheetConsumption(PricingInput $input, array $pieces): array
+    {
+        $total = [
+            'structure_net_m2' => 0.0, 'structure_gross_m2' => 0.0, 'structure_cost' => 0.0,
+            'wrap_net_m2' => 0.0, 'wrap_gross_m2' => 0.0, 'wrap_cost' => 0.0,
+            'collar_wrap_net_m2' => 0.0,
+            'lines' => [],
+        ];
+
+        $semFolha = ['sheet_cost' => null, 'sheet_width_mm' => null, 'sheet_length_mm' => null, 'allow_rotation' => true];
+
+        foreach ($pieces as $peca) {
+            $ehPapelao = $peca['role'] === 'structure';
+            $prefixo = $ehPapelao ? 'structure' : 'wrap';
+
+            if (array_key_exists($peca['key'], $input->pieceCosts)) {
+                $custo = $input->pieceCosts[$peca['key']];
+            } elseif ($ehPapelao) {
+                $custo = ['cost_per_m2' => $input->material->costPerSquareMeter(), ...$semFolha];
+            } else {
+                // O colarinho usa o forro dele, ou o da caixa.
+                $porM2 = match (true) {
+                    in_array($peca['key'], LiftOffLidPieces::WITHOUT_DEFAULT_MATERIAL, true) => null,
+                    $peca['group'] === 'collar' => $input->collarWrapCostPerM2 ?? $input->wrapCostPerM2,
+                    default => $input->wrapCostPerM2,
+                };
+
+                $custo = $porM2 === null ? null : ['cost_per_m2' => $porM2, ...$semFolha];
+            }
+
+            $linha = [
+                ...$peca,
+                'length_mm' => round($peca['length_mm'], 2),
+                'width_mm' => round($peca['width_mm'], 2),
+                // A pessoa tirou a peça, ou não há revestimento escolhido.
+                'priced' => $custo !== null,
+                'by_area' => false,
+                'per_sheet' => null, 'rotated' => false, 'fits' => true, 'sheets' => null,
+                'cost_per_box' => 0.0,
+            ];
+
+            if ($custo === null) {
+                $total['lines'][] = $linha;
+
+                continue;
+            }
+
+            $area = $peca['length_mm'] * $peca['width_mm'] / 1_000_000.0 * $peca['quantity'];
+
+            if ($custo['sheet_cost'] === null || ! $custo['sheet_width_mm'] || ! $custo['sheet_length_mm']) {
+                $linha['by_area'] = true;
+                $bruta = $area * (1 + $input->wastePercent / 100);
+                $valor = $bruta * $custo['cost_per_m2'];
+            } else {
+                $folha = (new SheetYieldCalculator)->line(
+                    pieceWidthMm: $peca['width_mm'],
+                    pieceLengthMm: $peca['length_mm'],
+                    quantityPerBox: $peca['quantity'],
+                    orderQuantity: $input->quantity,
+                    sheetWidthMm: $custo['sheet_width_mm'],
+                    sheetLengthMm: $custo['sheet_length_mm'],
+                    sheetCost: $custo['sheet_cost'],
+                    allowRotation: $custo['allow_rotation'],
+                );
+
+                $linha['per_sheet'] = $folha['per_sheet'];
+                $linha['rotated'] = $folha['rotated'];
+                $linha['fits'] = $folha['fits'];
+                $linha['sheets'] = $folha['sheets'];
+
+                $bruta = $custo['sheet_width_mm'] * $custo['sheet_length_mm'] / 1_000_000.0
+                    * $peca['quantity'] / $folha['per_sheet'];
+                $valor = $peca['quantity'] * $custo['sheet_cost'] / $folha['per_sheet'];
+            }
+
+            $linha['cost_per_box'] = round($valor, 4);
+            $total['lines'][] = $linha;
+            // O forro do colarinho tem área à parte no resultado; o custo soma junto.
+            $total[! $ehPapelao && $peca['group'] === 'collar' ? 'collar_wrap_net_m2' : "{$prefixo}_net_m2"] += $area;
+            $total["{$prefixo}_gross_m2"] += $bruta;
+            $total["{$prefixo}_cost"] += $valor;
+        }
+
+        return $total;
     }
 
     /**

@@ -74,12 +74,26 @@ class OutputEnginesTest extends TestCase
         return Quote::query()->findOrFail($response->json('data.id'));
     }
 
+    /**
+     * Uma tampa solta de antes da cobrança por folha: sem `sheet_lines` no
+     * snapshot, a ficha segue descrevendo a caixa painel a painel.
+     */
+    private function orcamentoAntigo(): Quote
+    {
+        $quote = $this->orcamento();
+        $snapshot = $quote->pricing_snapshot;
+        unset($snapshot['breakdown']['sheet_lines'], $snapshot['sheet_materials']);
+        $quote->forceFill(['pricing_snapshot' => $snapshot])->save();
+
+        return $quote;
+    }
+
     /* ── Coerência com o preço ─────────────────────────────────────────── */
 
     #[Test]
     public function o_fundo_cortado_tem_as_medidas_internas_vendidas(): void
     {
-        $quote = $this->orcamento();
+        $quote = $this->orcamentoAntigo();
 
         $response = $this->actingAs($this->usuario)
             ->getJson("/api/quotes/{$quote->id}/technical-sheet")
@@ -103,7 +117,7 @@ class OutputEnginesTest extends TestCase
     #[Test]
     public function as_paredes_laterais_envolvem_a_espessura_das_outras(): void
     {
-        $quote = $this->orcamento();
+        $quote = $this->orcamentoAntigo();
 
         $pecas = collect($this->actingAs($this->usuario)
             ->getJson("/api/quotes/{$quote->id}/technical-sheet")
@@ -123,7 +137,7 @@ class OutputEnginesTest extends TestCase
     #[Test]
     public function a_folha_de_revestimento_bate_com_a_area_precificada(): void
     {
-        $quote = $this->orcamento();
+        $quote = $this->orcamentoAntigo();
 
         $folha = collect($this->actingAs($this->usuario)
             ->getJson("/api/quotes/{$quote->id}/technical-sheet")
@@ -145,7 +159,7 @@ class OutputEnginesTest extends TestCase
     #[Test]
     public function a_espessura_sai_do_snapshot_e_nao_do_cadastro_atual(): void
     {
-        $quote = $this->orcamento();
+        $quote = $this->orcamentoAntigo();
 
         // O papelão engorda no cadastro DEPOIS do orçamento fechado.
         $this->cinza->update(['thickness_mm' => 5.0]);
@@ -169,7 +183,7 @@ class OutputEnginesTest extends TestCase
     #[Test]
     public function a_lista_de_separacao_multiplica_pelo_lote(): void
     {
-        $quote = $this->orcamento();
+        $quote = $this->orcamentoAntigo();
 
         $linhas = collect($this->actingAs($this->usuario)
             ->getJson("/api/quotes/{$quote->id}/technical-sheet")
@@ -189,7 +203,7 @@ class OutputEnginesTest extends TestCase
     #[Test]
     public function a_ficha_avisa_que_o_forro_interno_nao_esta_no_preco(): void
     {
-        $quote = $this->orcamento();
+        $quote = $this->orcamentoAntigo();
 
         $notas = implode(' ', $this->actingAs($this->usuario)
             ->getJson("/api/quotes/{$quote->id}/technical-sheet")
@@ -331,7 +345,7 @@ class OutputEnginesTest extends TestCase
         ])->render();
 
         // O documento representa a empresa do assinante, não o sistema.
-        $this->assertStringContainsString($this->empresa->legal_name, $html);
+        $this->assertStringContainsString(e($this->empresa->legal_name), $html);
         $this->assertStringContainsString($this->empresa->document, $html);
         $this->assertStringNotContainsString('Quanto-Custa', $html);
     }
