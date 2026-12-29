@@ -85,6 +85,9 @@ class QuoteResource extends JsonResource
                 'cradle_height_ratio' => $this->cradle_height_ratio,
                 'cradle_layout' => $this->cradle_layout,
 
+                // As linhas digitadas da ficha; null = nenhuma.
+                'extra_lines' => $this->extra_lines,
+
                 'material' => $this->whenLoaded('material', fn () => [
                     'id' => $this->material->id,
                     'name' => $this->material->name,
@@ -147,6 +150,10 @@ class QuoteResource extends JsonResource
                 // precise testar a existência da chave antes de somar.
                 'wrap' => $this->wrap_cost,
                 'hardware' => $this->hardware_cost,
+
+                // Sem coluna própria: moram na fotografia do preço.
+                'cradle' => (float) ($this->pricing_snapshot['breakdown']['cradle_cost'] ?? 0),
+                'extra' => (float) ($this->pricing_snapshot['breakdown']['extra_cost'] ?? 0),
 
                 'labor' => $this->labor_cost,
                 'machine' => $this->machine_cost,

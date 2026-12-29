@@ -45,6 +45,23 @@ final class PricingEngine
      * orçamento já gravado escolheu outro modelo, e para esses o caminho é o
      * mesmo bit a bit — o BlankCalculator continua sendo quem responde.
      *
+     * 1.20.0 — quatro contas do documento corrigidas a pedido do dono: o forro da
+     * tampa usa a altura e a folga da tampa, e o do gaveteiro, no corte 1, as
+     * medidas certas; o papelão dele, no corte 3, soma a folga do corte e vinco.
+     *
+     * 1.19.0 — correção dos documentos: entra o corte 3 da base e da tampa, e
+     * na tampa solta a lateral da base soma a virada duas vezes. Muda o preço
+     * da tampa solta por folha com revestimento de lateral e fundo. E a caixa
+     * livro passa a ser cobrada por folha (documento 3.8.1.1); a livro com aba
+     * segue por área. A caixa gaveta também passa a ser por folha, com papelão
+     * revestido (documento 3.8.1.8, que a chama de gaveteiro); a luva não.
+     *
+     * 1.18.0 — a folga da tampa solta e da redonda (K7) pode ser escolhida. Sem
+     * escolha, continua 5 mm e nenhum preço muda.
+     *
+     * 1.17.0 — entram as linhas digitadas (mensagem, embalagens, outros campos).
+     * Sem nenhuma, o preço é o de sempre.
+     *
      * 1.16.0 — o berço de papelão ou de papel com os recortes desenhados é
      * cobrado por folha, peça a peça. Sem desenho, a conta é a de sempre.
      *
@@ -82,7 +99,7 @@ final class PricingEngine
      * sempre recebeu. Cadastrar um lote muda o preço da caixa sem mudar uma
      * linha do cálculo, e é essa fronteira que mantém a paridade possível.
      */
-    public const VERSION = '1.16.0';
+    public const VERSION = '1.20.0';
 
     private const MINUTES_PER_HOUR = 60.0;
 
@@ -139,7 +156,10 @@ final class PricingEngine
              */
             $lid = (new BlankCalculator)->resolveLidDimensions(
                 $input->boxModel, $input->widthMm, $input->heightMm, $input->depthMm,
-                ['width' => $input->lidWidthMm, 'depth' => $input->lidDepthMm, 'height' => $input->lidHeightMm],
+                [
+                    'width' => $input->lidWidthMm, 'depth' => $input->lidDepthMm, 'height' => $input->lidHeightMm,
+                    'extra' => LiftOffLidPieces::resolve($input->sheetParams)['lid_extra_mm'],
+                ],
             );
 
             // Redonda: um diâmetro só, seja qual for a profundidade recebida.
@@ -181,6 +201,14 @@ final class PricingEngine
                 );
             } elseif ($input->boxModel === BoxModel::RigidMagnet) {
                 $pecas = MagnetBoxPieces::pieces(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $input->sheetParams,
+                );
+            } elseif ($input->boxModel === BoxModel::RigidBook) {
+                $pecas = BookBoxPieces::pieces(
+                    $input->widthMm, $input->heightMm, $input->depthMm, $input->sheetParams,
+                );
+            } elseif ($input->boxModel === BoxModel::Drawer) {
+                $pecas = DrawerBoxPieces::pieces(
                     $input->widthMm, $input->heightMm, $input->depthMm, $input->sheetParams,
                 );
             } elseif ($input->boxModel === BoxModel::RigidFoldable) {
@@ -385,6 +413,12 @@ final class PricingEngine
             $cradleMinutes = $cradleType->extraProductionMinutes();
         }
 
+        // As linhas digitadas valem em qualquer modelo, inclusive no livre.
+        $extras = ExtraLines::consumption(
+            $input->extraLines, $input->extraCosts, $input->quantity, $input->wastePercent,
+        );
+        $extraCost = $extras['cost'];
+
         // ── 3. Mão de obra e operacional ────────────────────────────────────
         //
         // O tempo do berço entra na jornada da peça: ele é trabalho real, e
@@ -432,7 +466,7 @@ final class PricingEngine
         $energyCost = $hours * $settings->machine_power_kw * $settings->energy_tariff_per_kwh;
 
         // ── 4. CMV (custo da mercadoria vendida) ────────────────────────────
-        $directCost = $materialCost + $wrapCost + $hardwareCost + $cradleCost
+        $directCost = $materialCost + $wrapCost + $hardwareCost + $cradleCost + $extraCost
             + $laborCost + $machineCost + $energyCost;
 
         $overheadCost = $input->companyMinuteCost !== null
@@ -508,7 +542,7 @@ final class PricingEngine
              * número que é só informativo.
              */
             materialSharePercent: $unitPrice > 0
-                ? round(($materialCost + $wrapCost + $hardwareCost + $cradleCost) / $unitPrice * 100, 2)
+                ? round(($materialCost + $wrapCost + $hardwareCost + $cradleCost + $extraCost) / $unitPrice * 100, 2)
                 : 0.0,
 
             laborSharePercent: $unitPrice > 0
@@ -517,6 +551,8 @@ final class PricingEngine
 
             sheetLines: $sheetLines,
             cradleLines: $cradleLines,
+            extraCost: $this->money($extraCost),
+            extraLines: $extras['lines'],
         );
     }
 

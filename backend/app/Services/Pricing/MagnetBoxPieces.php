@@ -11,8 +11,7 @@ namespace App\Services\Pricing;
  * ou 5 partes. Códigos: K1 comprimento, K2 largura, K3 altura, KF1 e KF2 fechos
  * superior e inferior, KL1 lombada, K7 a K11 acréscimos e margens da capa.
  *
- * ⚠️  Fórmulas AO PÉ DA LETRA, por decisão do dono do produto. Diferença para a
- * tampa solta: aqui a emenda da lateral (B5) soma a margem K14 DUAS vezes.
+ * ⚠️  Fórmulas AO PÉ DA LETRA, por decisão do dono do produto.
  *
  * ⚠️  Espelha frontend/lib/pricing/magnet-box.ts.
  */
@@ -107,7 +106,7 @@ final class MagnetBoxPieces
             + $k10 * ($p['cover_parts'] - 1);
 
         return [
-            ...self::basePieces($k1, $k3, $k2, $p['cover_parts'], $params),
+            ...self::basePieces($k1, $k3, $k2, $p['cover_parts'] === 3, $params),
 
             $peca('cover_closure_board', 'structure', 'fecho superior', $c['length'], $c['closure']),
             $peca('cover_top_board', 'structure', 'tampa superior', $c['length'], $c['top']),
@@ -123,16 +122,14 @@ final class MagnetBoxPieces
     /**
      * B1 a B13.
      *
-     * O tipo de revestimento da base (K12) só existe na tampa de 3 partes. Nas
-     * outras o fundo cola na tampa inferior, e só as laterais são revestidas.
+     * O tipo de revestimento da base (K12) só existe na capa sem tampa inferior.
+     * Nas outras o fundo cola nela, e só as laterais são revestidas.
      *
      * @param  array<string, mixed>  $params
      * @return list<array<string, mixed>>
      */
-    private static function basePieces(float $k1, float $k3, float $k2, int $partes, array $params): array
+    public static function basePieces(float $k1, float $k3, float $k2, bool $temFundo, array $params): array
     {
-        $temFundo = $partes === 3;
-
         if (! $temFundo) {
             $params['base_wrap'] = 'split';
         }

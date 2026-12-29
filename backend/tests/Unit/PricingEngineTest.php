@@ -454,6 +454,9 @@ class PricingEngineTest extends TestCase
     #[Test]
     public function a_caixa_gaveta_e_a_luva_com_o_fundo_fechado(): void
     {
+        // A conta por área, de antes da cobrança por folha: é a que ainda
+        // desenha a ficha do que foi vendido assim.
+        //
         // As mesmas duas peças da caixa luva (541.450 mm²) mais o fundo da
         // luva, do tamanho da boca por onde a gaveta passa:
         //   fundo  = (300+2) × (200+2) = 302 × 202            =  61.004
@@ -461,11 +464,14 @@ class PricingEngineTest extends TestCase
         //
         // É a ÚNICA diferença entre os dois modelos. Se a gaveta passar a
         // custar outra coisa além do fundo, uma das fórmulas se desviou.
-        $gaveta = $this->engine->calculate($this->input(['boxModel' => BoxModel::Drawer]));
-        $luva = $this->engine->calculate($this->input(['boxModel' => BoxModel::Sleeve]));
+        $area = function (BoxModel $modelo): float {
+            $chapa = (new BlankCalculator(thicknessMm: 0.0))->blankDimensions($modelo, 300.0, 200.0, 150.0, null);
 
-        $this->assertEqualsWithDelta(0.602454, $gaveta->areaM2PerUnit, 0.000001);
-        $this->assertEqualsWithDelta(0.061004, $gaveta->areaM2PerUnit - $luva->areaM2PerUnit, 0.000001);
+            return $chapa['width'] * $chapa['height'] / 1_000_000;
+        };
+
+        $this->assertEqualsWithDelta(0.602454, $area(BoxModel::Drawer), 0.000001);
+        $this->assertEqualsWithDelta(0.061004, $area(BoxModel::Drawer) - $area(BoxModel::Sleeve), 0.000001);
     }
 
     #[Test]
@@ -503,12 +509,12 @@ class PricingEngineTest extends TestCase
         // gaveta e obriga a luva a ser maior. Ignorar isso produziria uma
         // gaveta que não entra na própria luva.
         $fina = $this->engine->calculate($this->input([
-            'boxModel' => BoxModel::Drawer,
+            'boxModel' => BoxModel::Sleeve,
             'material' => $this->material(['thickness_mm' => 0.0]),
         ]));
 
         $grossa = $this->engine->calculate($this->input([
-            'boxModel' => BoxModel::Drawer,
+            'boxModel' => BoxModel::Sleeve,
             'material' => $this->material(['thickness_mm' => 7.0]),
         ]));
 

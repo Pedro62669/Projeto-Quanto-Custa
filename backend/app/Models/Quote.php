@@ -64,6 +64,7 @@ class Quote extends Model
             'cradle_columns' => 'integer',
             'cradle_height_ratio' => 'float',
             'cradle_layout' => 'array',
+            'extra_lines' => 'array',
 
             'waste_percent' => 'float',
             'production_minutes_per_unit' => 'float',

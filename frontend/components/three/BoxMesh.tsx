@@ -13,10 +13,14 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { Edges, useTexture } from "@react-three/drei";
 import * as THREE from "three";
 import type { BoxModel, SheetParams } from "@/lib/pricing/types";
+import type { BasketHandles, BoxColors } from "@/lib/box-scene";
+import type { PaperRelief } from "@/lib/paper-relief";
+import { aplicaRelevo } from "@/components/three/relevo";
 import type { CradleScene } from "@/lib/cradle-layout";
 import { neckHeight } from "@/lib/pricing/collar-box";
 import { plateMeasures } from "@/lib/pricing/elevation-plate";
 import { foldableMeasures } from "@/lib/pricing/foldable-box";
+import { resolveSheetParams } from "@/lib/pricing/lift-off-lid";
 import { magnetCover } from "@/lib/pricing/magnet-box";
 import { isOval } from "@/lib/pricing/round-box";
 import {
@@ -126,11 +130,14 @@ export interface BoxMeshProps extends BoxDimensions {
   lidDepthMm?: number | null;
   lidHeightMm?: number | null;
 
-  /**
-   * Cor do colarinho — só na caixa com colarinho, quando ele tem material
-   * próprio (o forro de veludo, de camurça). Ausente, ele sai na cor da caixa.
-   */
-  collarColorHex?: string | null;
+  /** A cor de cada parte, pelo revestimento dela. Ausente, tudo sai em `colorHex`. */
+  colors?: BoxColors | null;
+
+  /** O relevo de cada papel, pela cor dele. */
+  reliefs?: Record<string, PaperRelief>;
+
+  /** As alças da cesta; null = sem alça. */
+  handles?: BasketHandles | null;
 
   /** Cor da placa de elevação. Ausente, ela sai na cor da caixa. */
   plateColorHex?: string | null;
@@ -195,7 +202,7 @@ const APERTURAS: Record<BoxModel, { topo: boolean; fundo: boolean }> = {
   rigid_magnet_side: { topo: true, fundo: false },
   rigid_magnet_wrap: { topo: true, fundo: false },
   rigid_foldable: { topo: true, fundo: false },
-  // Cesta ou bandeja: os painéis parados bastam. A alça não é desenhada.
+  // Cesta ou bandeja: painéis parados, e as alças por fora (ver AlcasMesh).
   rigid_basket: { topo: true, fundo: false },
   /*
    * Modelo livre: não há caixa a desenhar.
@@ -234,11 +241,15 @@ export function hasAperture(model: BoxModel): boolean {
   // percorre as oito abas fechando.
   return (
     hasSeparateLid(model) ||
-    model === "sleeve" ||
-    model === "drawer" ||
+    temGaveta(model) ||
     model === "rsc" ||
     isBook(model)
   );
+}
+
+/** Modelos em que uma gaveta corre dentro de uma luva. */
+function temGaveta(model: BoxModel): boolean {
+  return model === "sleeve" || model === "drawer";
 }
 
 /** Segmentos da revolução: acima disso o ganho visual não paga o custo. */
@@ -353,10 +364,17 @@ export function assemblyHeightMm(props: BoxMeshProps): number {
       lid_width_mm: props.lidWidthMm,
       lid_depth_mm: props.lidDepthMm,
       lid_height_mm: props.lidHeightMm,
+      sheet_params: props.sheetParams,
     },
   );
 
-  if (!tampa) return props.heightMm;
+  if (!tampa) {
+    const sobe = props.handles
+      ? medidasDasAlcas(props.widthMm, props.depthMm, props.handles.count).sobe
+      : 0;
+
+    return props.heightMm + sobe;
+  }
 
   return props.heightMm * (1 + LID_GAP_RATIO) + tampa.heightMm;
 }
@@ -381,7 +399,7 @@ const LIVRO_ALCANCE = {
 type LivroMm = ReturnType<typeof bookLayout> & {
   /** Fecho inferior (KF2), em pé na frente da base; zero = não tem. */
   fechoInferior: number;
-  /** Falso na tampa de 3 partes: a base fica com o fundo à mostra. */
+  /** Falso na capa sem tampa inferior: a base fica com o fundo à mostra. */
   temContracapa: boolean;
   /** Aba das laterais da dobrável, que não tem berço; zero nas outras. */
   abaDaLateral: number;
@@ -418,6 +436,17 @@ function livroMm(
       fechoInferior: Math.min(m.front, h),
       // As abas de um mesmo lado se encontram no meio, no máximo.
       abaDaLateral: Math.max(Math.min(m.flap, w / 2), 1),
+    };
+  }
+
+  if (modelo === "rigid_book") {
+    const p = resolveSheetParams(params);
+
+    return {
+      ...l,
+      capaW: Math.max(w + p.cover_extra_length_mm, l.bercoW),
+      capaD: Math.max(d + p.book_extra_width_mm, l.bercoD),
+      temContracapa: p.book_parts === 3,
     };
   }
 
@@ -512,7 +541,7 @@ function envelopeAbertoMm(props: BoxMeshProps): { w: number; h: number; d: numbe
     );
   }
 
-  if (modelo === "sleeve" || modelo === "drawer") {
+  if (temGaveta(modelo)) {
     return {
       w: props.widthMm,
       h: props.heightMm,
@@ -574,10 +603,12 @@ function TexturedMaterial({
   url,
   colorHex,
   side = THREE.FrontSide,
+  attach,
 }: {
   url: string;
   colorHex: string;
   side?: THREE.Side;
+  attach?: string;
 }) {
   /**
    * A configuração da textura vai no callback do useTexture, e não no corpo do
@@ -599,6 +630,7 @@ function TexturedMaterial({
 
   return (
     <meshStandardMaterial
+      attach={attach}
       map={texture}
       color={colorHex}
       {...PAPEL}
@@ -693,21 +725,45 @@ function graoDePapel(shader: { vertexShader: string; fragmentShader: string }) {
  */
 const PAPEL = { roughness: 0.82, metalness: 0, envMapIntensity: 0.9 } as const;
 
+/** Papel metalizado: reflete o ambiente, sem virar espelho. */
+const METALIZADO = { roughness: 0.36, metalness: 0.6, envMapIntensity: 1.3 } as const;
+
+/** O relevo de cada papel da caixa, pela cor em que ele aparece. */
+const Relevos = createContext<Record<string, PaperRelief>>({});
+const SEM_RELEVO: Record<string, PaperRelief> = {};
+
 function FlatMaterial({
   colorHex,
   side = THREE.FrontSide,
+  attach,
+  redonda = false,
 }: {
   colorHex: string;
   side?: THREE.Side;
+  attach?: string;
+  /** Peça de revolução: o relevo acompanha a parede desenrolada. */
+  redonda?: boolean;
 }) {
+  const relevo = useContext(Relevos)[colorHex] ?? null;
+  const shader = `papel-${relevo ?? "liso"}-${redonda}`;
+
   return (
     <meshStandardMaterial
+      // O shader é montado uma vez por material: outro relevo pede outro.
+      key={shader}
+      attach={attach}
       color={colorHex}
       // Papelão/papel são superfícies foscas: brilho especular alto faria a
       // peça parecer plástico e distorceria a leitura do material escolhido.
       {...PAPEL}
+      {...(relevo === "metalizado" && METALIZADO)}
       side={side}
-      onBeforeCompile={graoDePapel}
+      onBeforeCompile={(s) => {
+        graoDePapel(s);
+        if (relevo) aplicaRelevo(s, relevo, redonda);
+      }}
+      // Sem a chave o three reaproveitaria o shader de um relevo em outro.
+      customProgramCacheKey={() => shader}
     />
   );
 }
@@ -723,6 +779,109 @@ function FlatMaterial({
 const COR_PADRAO = "#C8A06A";
 
 const CorDaPeca = createContext(COR_PADRAO);
+
+/** A textura do material de fora, e a cor das partes que ele reveste. */
+const Textura = createContext<{ url: string; hex: string } | null>(null);
+
+/** A superfície de uma cor, com a textura quando ela é do material de fora. */
+function Superficie({
+  hex,
+  side,
+  attach,
+  redonda,
+}: {
+  hex: string;
+  side?: THREE.Side;
+  attach?: string;
+  redonda?: boolean;
+}) {
+  const textura = useContext(Textura);
+  const lisa = <FlatMaterial colorHex={hex} side={side} attach={attach} redonda={redonda} />;
+
+  if (textura?.hex !== hex) return lisa;
+
+  return (
+    <Suspense fallback={lisa}>
+      <TexturedMaterial url={textura.url} colorHex={hex} side={side} attach={attach} />
+    </Suspense>
+  );
+}
+
+/** As faces de um BoxGeometry, na ordem em que o three numera os materiais. */
+const FACE = { direita: 0, esquerda: 1, cima: 2, baixo: 3, frente: 4, tras: 5 } as const;
+type Face = keyof typeof FACE;
+
+/** Por fora uma cor, por dentro outra. `dentro` é a face voltada para o vão. */
+interface Pele {
+  fora: string;
+  dentro: string;
+  face: Face;
+  /** A face de trás de `face`, quando tem papel próprio: o topo da tampa. */
+  topo?: string;
+}
+
+/** Os seis materiais de uma chapa revestida: a face de dentro e o topo podem ter outra cor. */
+function PeleDaChapa({ fora, dentro, face, topo = fora }: Pele) {
+  const deDentro = FACE[face];
+  // As faces vêm aos pares: 0 e 1, 2 e 3, 4 e 5.
+  const oposta = deDentro ^ 1;
+
+  return Object.values(FACE).map((i) => (
+    <Superficie
+      key={i}
+      hex={i === deDentro ? dentro : i === oposta ? topo : fora}
+      attach={`material-${i}`}
+    />
+  ));
+}
+
+/** Acetato: a única parte que deixa ver o que está atrás. */
+function Acetato({ hex }: { hex: string }) {
+  return (
+    <meshStandardMaterial
+      color={hex}
+      transparent
+      opacity={0.3}
+      // Sem isto a parede da frente apagaria a de trás.
+      depthWrite={false}
+      roughness={0.08}
+      metalness={0}
+      side={THREE.DoubleSide}
+    />
+  );
+}
+
+/** Uma chapa parada, revestida por fora e por dentro. */
+function Chapa({
+  escala,
+  posicao,
+  pele,
+  acetato = false,
+  showEdges,
+}: {
+  escala: [number, number, number];
+  posicao: [number, number, number];
+  pele: Pele;
+  acetato?: boolean;
+  showEdges: boolean;
+}) {
+  return (
+    <CorDaPeca value={pele.fora}>
+      {/* A chave troca a malha inteira: uma leva um material, a outra seis. */}
+      <mesh
+        key={acetato ? "acetato" : "papel"}
+        scale={escala}
+        position={posicao}
+        castShadow={!acetato}
+        receiveShadow={!acetato}
+      >
+        <boxGeometry args={[1, 1, 1]} />
+        {acetato ? <Acetato hex={pele.fora} /> : <PeleDaChapa {...pele} />}
+        {showEdges && <Vincos />}
+      </mesh>
+    </CorDaPeca>
+  );
+}
 
 /**
  * Os vincos de dobra, realçados.
@@ -740,7 +899,13 @@ function Vincos({ threshold = 15 }: { threshold?: number }) {
   const cor = useContext(CorDaPeca);
 
   const traco = useMemo(
-    () => "#" + new THREE.Color(cor).multiplyScalar(0.42).getHexString(),
+    () => {
+      const c = new THREE.Color(cor);
+      // Num papel quase preto o vinco escurecido sumiria: nele o traço clareia.
+      const escuro = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b < 0.03;
+
+      return "#" + (escuro ? c.lerp(new THREE.Color("#ffffff"), 0.12) : c.multiplyScalar(0.42)).getHexString();
+    },
     [cor],
   );
 
@@ -756,19 +921,20 @@ function Vincos({ threshold = 15 }: { threshold?: number }) {
  */
 const Painel = ({
   refObj,
-  material,
   showEdges,
-}: {
+  ...pele
+}: Pele & {
   refObj: React.RefObject<THREE.Mesh | null>;
-  material: ReactNode;
   showEdges: boolean;
 }) => (
-  <mesh ref={refObj} castShadow receiveShadow>
-    <boxGeometry args={[1, 1, 1]} />
-    {material}
-    {/* Arestas escurecidas: sugerem os vincos de dobra da planificação. */}
-    {showEdges && <Vincos />}
-  </mesh>
+  <CorDaPeca value={pele.fora}>
+    <mesh ref={refObj} castShadow receiveShadow>
+      <boxGeometry args={[1, 1, 1]} />
+      <PeleDaChapa {...pele} />
+      {/* Arestas escurecidas: sugerem os vincos de dobra da planificação. */}
+      {showEdges && <Vincos />}
+    </mesh>
+  </CorDaPeca>
 );
 
 /** A placa de elevação pronta para desenhar. */
@@ -861,7 +1027,7 @@ function contorno<T extends THREE.Path>(
  *
  * Um bloco vazado desenha os dois casos: na espuma é o que ela é, e no papelão
  * as paredes do furo são as da caixinha que desce até o fundo — o que muda é o
- * piso dela. O oco entre uma caixinha e outra fica sob a chapa e ninguém o vê.
+ * piso e o forro dela, que pode ser de outro papel. O oco entre uma caixinha e outra fica sob a chapa e ninguém o vê.
  *
  * Fica centralizado e preenche o vão: a parede desenhada é mais grossa que a
  * real, então o conjunto encolhe por igual o que faltar, sem deformar o círculo.
@@ -894,7 +1060,7 @@ function BercoMesh({
   const d = Math.max(Math.min(berco.depthMm * fator, vaoD - 0.1 * t), 0.001);
   const h = Math.max(Math.min(berco.heightMm * fator, alto), t);
 
-  const { bloco, pisos, extrusao, extrusaoDoPiso } = useMemo(() => {
+  const { bloco, caixinhas, extrusao, extrusaoDoForro, extrusaoDoPiso } = useMemo(() => {
     const escala = 0.999 * Math.min(w / berco.widthMm, d / berco.depthMm);
     const recorte = <T extends THREE.Path>(forma: T, c: CradleScene["cuts"][number]) =>
       contorno(forma, c.shape === "circle", c.x * escala, c.y * escala, c.w * escala, c.d * escala);
@@ -904,8 +1070,21 @@ function BercoMesh({
 
     return {
       bloco,
-      pisos: berco.pockets ? berco.cuts.map((c) => recorte(new THREE.Shape(), c)) : [],
+      caixinhas: berco.pockets
+        ? berco.cuts.map((c) => {
+            // O forro é uma casca fina encostada na parede do furo.
+            const casca = recorte(new THREE.Shape(), c);
+            const fio = (0.2 * t) / escala;
+            casca.holes = [
+              recorte(new THREE.Path(), { ...c, w: Math.max(c.w - fio, 0.1), d: Math.max(c.d - fio, 0.1) }),
+            ];
+
+            return { casca, piso: recorte(new THREE.Shape(), c), cor: c.colorHex };
+          })
+        : [],
       extrusao: { depth: h, bevelEnabled: false, curveSegments: TUBO_SEGMENTOS },
+      // Um fio abaixo da borda, para não disputar com a face de cima da base.
+      extrusaoDoForro: { depth: 0.995 * h, bevelEnabled: false, curveSegments: TUBO_SEGMENTOS },
       extrusaoDoPiso: { depth: t / 2, bevelEnabled: false, curveSegments: TUBO_SEGMENTOS },
     };
   }, [berco, w, d, h, t]);
@@ -921,12 +1100,18 @@ function BercoMesh({
           <FlatMaterial colorHex={cor} />
           {showEdges && <Vincos threshold={30} />}
         </mesh>
-        {pisos.length > 0 && (
-          <mesh receiveShadow>
-            <extrudeGeometry args={[pisos, extrusaoDoPiso]} />
-            <FlatMaterial colorHex={cor} />
-          </mesh>
-        )}
+        {caixinhas.map((c, i) => (
+          <group key={i}>
+            <mesh receiveShadow>
+              <extrudeGeometry args={[c.casca, extrusaoDoForro]} />
+              <FlatMaterial colorHex={c.cor ?? cor} />
+            </mesh>
+            <mesh receiveShadow>
+              <extrudeGeometry args={[c.piso, extrusaoDoPiso]} />
+              <FlatMaterial colorHex={c.cor ?? cor} />
+            </mesh>
+          </group>
+        ))}
       </group>
     </CorDaPeca>
   );
@@ -986,7 +1171,7 @@ function LivroMesh({
   placa,
   berco,
   abertura,
-  material,
+  cores,
   showEdges,
 }: {
   boxModel: BoxModel;
@@ -998,7 +1183,7 @@ function LivroMesh({
   placa: PlacaNaCena | null;
   berco: CradleScene | null;
   abertura: number;
-  material: ReactNode;
+  cores: BoxColors;
   showEdges: boolean;
 }) {
   const l = livroMm(boxModel, widthMm, heightMm, depthMm, espessuraMm, sheetParams);
@@ -1124,13 +1309,14 @@ function LivroMesh({
     py: number,
     pz: number,
     key: string,
+    pele: Pele,
   ) => (
-    <mesh key={key} scale={[sx, sy, sz]} position={[px, py, pz]} castShadow receiveShadow>
-      <boxGeometry args={[1, 1, 1]} />
-      {material}
-      {showEdges && <Vincos />}
-    </mesh>
+    <Chapa key={key} escala={[sx, sy, sz]} posicao={[px, py, pz]} pele={pele} showEdges={showEdges} />
   );
+
+  // A capa por fora e a guarda por dentro; a bandeja e o forro dela.
+  const capa = (face: Face): Pele => ({ fora: cores.lid, dentro: cores.lidInside, face });
+  const bandeja = (face: Face): Pele => ({ fora: cores.base, dentro: cores.baseInside, face });
 
   /*
    * Os ímãs, na ponta da aba. Desenhados porque são a razão do modelo: sem
@@ -1167,12 +1353,12 @@ function LivroMesh({
     // Sem contracapa é a base que apoia no chão, uma espessura mais baixa.
     <group position={[0, l.temContracapa ? t / 2 + (abaSob > 0 ? t : 0) : -t / 2, 0]}>
       {/* ── Contracapa: o painel que apoia no chão ─────────────────────── */}
-      {l.temContracapa && painel(capaW, t, capaD, 0, 0, 0, "contracapa")}
+      {l.temContracapa && painel(capaW, t, capaD, 0, 0, 0, "contracapa", capa("cima"))}
 
       {/* ── Lombada: em pé na borda traseira, unindo as duas capas ─────── */}
       {l.temContracapa
-        ? painel(capaW, lombada, t, 0, lombada / 2, zLombada, "lombada")
-        : painel(capaW, lombada - t / 2, t, 0, lombada / 2 + t / 4, zLombada, "lombada")}
+        ? painel(capaW, lombada, t, 0, lombada / 2, zLombada, "lombada", capa("frente"))
+        : painel(capaW, lombada - t / 2, t, 0, lombada / 2 + t / 4, zLombada, "lombada", capa("frente"))}
 
       {/* ── Fecho inferior: em pé na frente, por onde o de cima encosta ── */}
       {l.fechoInferior > 0 &&
@@ -1184,6 +1370,7 @@ function LivroMesh({
           (l.fechoInferior * fator) / 2,
           capaD / 2 + t / 2,
           "fecho-inferior",
+          capa("tras"),
         )}
 
       {/*
@@ -1194,7 +1381,7 @@ function LivroMesh({
        * no centro da tampa (que a faria varrer o interior da caixa).
        */}
       <group ref={tampaRef} position={[0, lombada, zLombada]}>
-        {painel(capaW, t, capaD, 0, 0, capaD / 2, "tampa")}
+        {painel(capaW, t, capaD, 0, 0, capaD / 2, "tampa", capa("baixo"))}
 
         {/*
          * Aba dianteira: fechamento do livro ou fecho magnético.
@@ -1205,14 +1392,14 @@ function LivroMesh({
          */}
         {abaDianteira > 0 && (
           <group ref={abaRef} position={[0, 0, capaD]}>
-            {painel(capaW, t, abaDianteira, 0, 0, abaDianteira / 2, "aba")}
+            {painel(capaW, t, abaDianteira, 0, 0, abaDianteira / 2, "aba", capa("baixo"))}
 
             {/* Sem segundo lance, os ímãs ficam na ponta desta aba. */}
             {abaSob === 0 && imasNaPonta(abaDianteira)}
 
             {abaSob > 0 && (
               <group ref={abaSobRef} position={[0, 0, abaDianteira]}>
-                {painel(capaW, t, abaSob, 0, 0, abaSob / 2, "aba-sob")}
+                {painel(capaW, t, abaSob, 0, 0, abaSob / 2, "aba-sob", capa("baixo"))}
                 {imasNaPonta(abaSob)}
               </group>
             )}
@@ -1226,10 +1413,10 @@ function LivroMesh({
         {sideFlap > 0 && (
           <>
             <group ref={lateralEsqRef} position={[-capaW / 2, 0, capaD / 2]}>
-              {painel(t, sideFlap, capaD, -t / 2, -sideFlap / 2, 0, "aba-lat-esq")}
+              {painel(t, sideFlap, capaD, -t / 2, -sideFlap / 2, 0, "aba-lat-esq", capa("direita"))}
             </group>
             <group ref={lateralDirRef} position={[capaW / 2, 0, capaD / 2]}>
-              {painel(t, sideFlap, capaD, t / 2, -sideFlap / 2, 0, "aba-lat-dir")}
+              {painel(t, sideFlap, capaD, t / 2, -sideFlap / 2, 0, "aba-lat-dir", capa("esquerda"))}
             </group>
           </>
         )}
@@ -1260,6 +1447,7 @@ function LivroMesh({
                 0,
                 (frente + fundo) / 2,
                 "lateral",
+                bandeja(lado < 0 ? "direita" : "esquerda"),
               )}
               {[fundo + t / 2, frente - t / 2].map((z, ponta) =>
                 painel(
@@ -1270,6 +1458,7 @@ function LivroMesh({
                   0,
                   z,
                   `aba-${ponta}`,
+                  bandeja(ponta === 0 ? "frente" : "tras"),
                 ),
               )}
             </group>
@@ -1294,11 +1483,11 @@ function LivroMesh({
       {/* ── Berço: bandeja de quatro paredes colada sobre a contracapa ─── */}
       {l.abaDaLateral === 0 && (
       <group position={[0, t / 2, 0]}>
-        {painel(bercoW, t, bercoD, 0, t / 2, 0, "berco-fundo")}
-        {painel(t, bercoH, bercoD, -(bercoW - t) / 2, t + bercoH / 2, 0, "berco-esq")}
-        {painel(t, bercoH, bercoD, (bercoW - t) / 2, t + bercoH / 2, 0, "berco-dir")}
-        {painel(bercoW - 2 * t, bercoH, t, 0, t + bercoH / 2, (bercoD - t) / 2, "berco-frente")}
-        {painel(bercoW - 2 * t, bercoH, t, 0, t + bercoH / 2, -(bercoD - t) / 2, "berco-tras")}
+        {painel(bercoW, t, bercoD, 0, t / 2, 0, "berco-fundo", bandeja("cima"))}
+        {painel(t, bercoH, bercoD, -(bercoW - t) / 2, t + bercoH / 2, 0, "berco-esq", bandeja("direita"))}
+        {painel(t, bercoH, bercoD, (bercoW - t) / 2, t + bercoH / 2, 0, "berco-dir", bandeja("esquerda"))}
+        {painel(bercoW - 2 * t, bercoH, t, 0, t + bercoH / 2, (bercoD - t) / 2, "berco-frente", bandeja("tras"))}
+        {painel(bercoW - 2 * t, bercoH, t, 0, t + bercoH / 2, -(bercoD - t) / 2, "berco-tras", bandeja("frente"))}
       </group>
       )}
     </group>
@@ -1308,8 +1497,8 @@ function LivroMesh({
 /**
  * Caixa luva e caixa gaveta: luva externa + gaveta deslizando para fora.
  *
- * Os dois modelos só diferem no FUNDO da luva. Na caixa luva ela é um tubo,
- * aberta nas duas pontas; na caixa gaveta um painel fecha a ponta de trás, e a
+ * Os modelos diferem no FUNDO da luva. Na caixa luva ela é um tubo, aberta nas
+ * duas pontas; na caixa gaveta um painel fecha a ponta de trás, e a
  * gaveta só sai pela frente.
  *
  * Componente próprio, como o TuboMesh, porque são DUAS peças com posições
@@ -1325,9 +1514,10 @@ function GavetaMesh({
   depthMm,
   espessuraMm,
   abertura,
-  material,
+  cores,
   showEdges,
   fundoFechado,
+  placa,
   berco,
   semTampa,
 }: {
@@ -1336,10 +1526,11 @@ function GavetaMesh({
   depthMm: number;
   espessuraMm: number;
   abertura: number;
-  material: ReactNode;
+  cores: BoxColors;
   showEdges: boolean;
   /** Fecha a ponta de trás da luva: é o que faz da caixa luva uma gaveta. */
   fundoFechado: boolean;
+  placa: PlacaNaCena | null;
   berco: CradleScene | null;
   semTampa: boolean;
 }) {
@@ -1390,23 +1581,30 @@ function GavetaMesh({
     py: number,
     pz: number,
     key: string,
+    pele: Pele,
   ) => (
-    <mesh key={key} scale={[sx, sy, sz]} position={[px, py, pz]} castShadow receiveShadow>
-      <boxGeometry args={[1, 1, 1]} />
-      {material}
-      {showEdges && <Vincos />}
-    </mesh>
+    <Chapa
+      key={key}
+      escala={[sx, sy, sz]}
+      posicao={[px, py, pz]}
+      pele={pele}
+      showEdges={showEdges}
+    />
   );
 
+  const luva = (face: Face): Pele => ({ fora: cores.lid, dentro: cores.lidInside, face });
+  const gaveta = (face: Face): Pele => ({ fora: cores.base, dentro: cores.baseInside, face });
+
   return (
-    // Eleva o conjunto para que a base da luva encoste no chão.
-    <group position={[0, semTampa ? 0 : t, 0]}>
+    // Eleva o conjunto para que a base da luva encoste no chão, e o recua metade
+    // do deslize: a câmera mira o centro, e a gaveta só sai para a frente.
+    <group position={[0, semTampa ? 0 : t, semTampa ? 0 : -deslizeMaximo / 2]}>
       <group visible={!semTampa}>
       {/* ── Luva: cinta fechada em volta da gaveta ─────────────────────── */}
-      {painel(secaoW + 2 * t, t, d, 0, -t / 2, 0, "luva-fundo")}
-      {painel(secaoW + 2 * t, t, d, 0, secaoH + t / 2, 0, "luva-topo")}
-      {painel(t, secaoH, d, -(secaoW + t) / 2, secaoH / 2, 0, "luva-esq")}
-      {painel(t, secaoH, d, (secaoW + t) / 2, secaoH / 2, 0, "luva-dir")}
+      {painel(secaoW + 2 * t, t, d, 0, -t / 2, 0, "luva-fundo", luva("cima"))}
+      {painel(secaoW + 2 * t, t, d, 0, secaoH + t / 2, 0, "luva-topo", luva("baixo"))}
+      {painel(t, secaoH, d, -(secaoW + t) / 2, secaoH / 2, 0, "luva-esq", luva("direita"))}
+      {painel(t, secaoH, d, (secaoW + t) / 2, secaoH / 2, 0, "luva-dir", luva("esquerda"))}
 
       {/*
        * Fundo da luva — só na caixa gaveta. Fecha a ponta OPOSTA à saída da
@@ -1414,7 +1612,7 @@ function GavetaMesh({
        * incluídas, e assenta por fora dela.
        */}
       {fundoFechado &&
-        painel(secaoW + 2 * t, secaoH + 2 * t, t, 0, secaoH / 2, -(d + t) / 2, "luva-tras")}
+        painel(secaoW + 2 * t, secaoH + 2 * t, t, 0, secaoH / 2, -(d + t) / 2, "luva-tras", { ...luva("frente"), topo: cores.lidTop })}
       </group>
 
       {/*
@@ -1425,25 +1623,24 @@ function GavetaMesh({
        * — que poderiam sair de sincronia entre si durante o movimento.
        */}
       <group ref={gavetaRef} position={[0, 0, deslize]}>
-        {painel(gavetaW, t, d, 0, t / 2, 0, "gav-fundo")}
-        {painel(t, gavetaH, d, -(gavetaW - t) / 2, gavetaH / 2, 0, "gav-esq")}
-        {painel(t, gavetaH, d, (gavetaW - t) / 2, gavetaH / 2, 0, "gav-dir")}
-        {painel(gavetaW - 2 * t, gavetaH, t, 0, gavetaH / 2, (d - t) / 2, "gav-frente")}
-        {painel(gavetaW - 2 * t, gavetaH, t, 0, gavetaH / 2, -(d - t) / 2, "gav-tras")}
+        {painel(gavetaW, t, d, 0, t / 2, 0, "gav-fundo", gaveta("cima"))}
+        {painel(t, gavetaH, d, -(gavetaW - t) / 2, gavetaH / 2, 0, "gav-esq", gaveta("direita"))}
+        {painel(t, gavetaH, d, (gavetaW - t) / 2, gavetaH / 2, 0, "gav-dir", gaveta("esquerda"))}
+        {painel(gavetaW - 2 * t, gavetaH, t, 0, gavetaH / 2, (d - t) / 2, "gav-frente", gaveta("tras"))}
+        {painel(gavetaW - 2 * t, gavetaH, t, 0, gavetaH / 2, -(d - t) / 2, "gav-tras", gaveta("frente"))}
 
-        {/* Na gaveta o berço corre junto com ela. */}
-        {berco && (
-          <BercoMesh
-            berco={berco}
-            fator={fator}
-            vaoW={w}
-            vaoD={d - 2 * t}
-            alto={h - 0.1 * t}
-            piso={t}
-            t={t}
-            showEdges={showEdges}
-          />
-        )}
+        {/* A placa e o berço correm junto com a gaveta. */}
+        <DentroDaCaixa
+          placa={placa}
+          berco={berco}
+          fator={fator}
+          vaoW={w}
+          vaoD={d - 2 * t}
+          alto={h - 0.1 * t}
+          piso={t}
+          t={t}
+          showEdges={showEdges}
+        />
       </group>
     </group>
   );
@@ -1494,6 +1691,8 @@ function geometriaDoColarinho(props: BoxMeshProps): {
   };
 }
 
+type TipoDeColarinho = NonNullable<SheetParams["collar_type"]>;
+
 /**
  * Família do colarinho: base, colarinho e tampa.
  *
@@ -1512,8 +1711,8 @@ function ColarinhoMesh({
   semTampa,
   heightMm,
   abertura,
-  material,
-  materialDoColarinho,
+  cores,
+  tipo,
   showEdges,
 }: {
   geometria: ReturnType<typeof geometriaDoColarinho>;
@@ -1522,8 +1721,8 @@ function ColarinhoMesh({
   semTampa: boolean;
   heightMm: number;
   abertura: number;
-  material: ReactNode;
-  materialDoColarinho: ReactNode;
+  cores: BoxColors;
+  tipo: TipoDeColarinho;
   showEdges: boolean;
 }) {
   const { layout: l, lid } = geometria;
@@ -1594,41 +1793,52 @@ function ColarinhoMesh({
     py: number,
     pz: number,
     key: string,
-    mat: ReactNode = material,
+    pele: Pele,
+    transparente = false,
   ) => (
-    <mesh key={key} scale={[sx, sy, sz]} position={[px, py, pz]} castShadow receiveShadow>
-      <boxGeometry args={[1, 1, 1]} />
-      {mat}
-      {showEdges && <Vincos />}
-    </mesh>
+    <Chapa
+      key={key}
+      escala={[sx, sy, sz]}
+      posicao={[px, py, pz]}
+      pele={pele}
+      acetato={transparente}
+      showEdges={showEdges}
+    />
   );
 
-  const c = materialDoColarinho;
+  const base = (face: Face): Pele => ({ fora: cores.base, dentro: cores.baseInside, face });
+  const tampa = (face: Face): Pele => ({ fora: cores.lid, dentro: cores.lidInside, face });
+  const colar = (face: Face): Pele => ({ fora: cores.collar, dentro: cores.collarInside, face });
+
+  // Só a bandeja tem fundo; as laterais e o acetato são uma cinta em pé.
+  const acetato = tipo === "acetate";
+  const comFundo = tipo === "board";
 
   return (
     <group>
       {/* ── Base: fundo e quatro paredes ───────────────────────────────── */}
-      {painel(caixaW, t, caixaD, 0, t / 2, 0, "base-fundo")}
-      {painel(t, hb, caixaD, -(caixaW - t) / 2, hb / 2, 0, "base-esq")}
-      {painel(t, hb, caixaD, (caixaW - t) / 2, hb / 2, 0, "base-dir")}
-      {painel(caixaW - 2 * t, hb, t, 0, hb / 2, (caixaD - t) / 2, "base-frente")}
-      {painel(caixaW - 2 * t, hb, t, 0, hb / 2, -(caixaD - t) / 2, "base-tras")}
+      {painel(caixaW, t, caixaD, 0, t / 2, 0, "base-fundo", base("cima"))}
+      {painel(t, hb, caixaD, -(caixaW - t) / 2, hb / 2, 0, "base-esq", base("direita"))}
+      {painel(t, hb, caixaD, (caixaW - t) / 2, hb / 2, 0, "base-dir", base("esquerda"))}
+      {painel(caixaW - 2 * t, hb, t, 0, hb / 2, (caixaD - t) / 2, "base-frente", base("tras"))}
+      {painel(caixaW - 2 * t, hb, t, 0, hb / 2, -(caixaD - t) / 2, "base-tras", base("frente"))}
 
-      {/* ── Colarinho: bandeja com fundo, no fundo da base ─────────────── */}
-      {painel(colarW, t, colarD, 0, t + t / 2, 0, "colar-fundo", c)}
-      {painel(t, hc, colarD, -(colarW - t) / 2, t + hc / 2, 0, "colar-esq", c)}
-      {painel(t, hc, colarD, (colarW - t) / 2, t + hc / 2, 0, "colar-dir", c)}
-      {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, (colarD - t) / 2, "colar-frente", c)}
-      {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, -(colarD - t) / 2, "colar-tras", c)}
+      {/* ── Colarinho: bandeja ou cinta, no fundo da base ──────────────── */}
+      {comFundo &&
+        painel(colarW, t, colarD, 0, t + t / 2, 0, "colar-fundo", colar("cima"))}
+      {painel(t, hc, colarD, -(colarW - t) / 2, t + hc / 2, 0, "colar-esq", colar("direita"), acetato)}
+      {painel(t, hc, colarD, (colarW - t) / 2, t + hc / 2, 0, "colar-dir", colar("esquerda"), acetato)}
+      {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, (colarD - t) / 2, "colar-frente", colar("tras"), acetato)}
+      {painel(colarW - 2 * t, hc, t, 0, t + hc / 2, -(colarD - t) / 2, "colar-tras", colar("frente"), acetato)}
 
       <DentroDaCaixa
         placa={placa}
         berco={berco}
-        alto={tampaFechada + hl - 3.1 * t}
+        alto={tampaFechada + hl - (comFundo ? 3.1 : 2.1) * t}
         fator={fator}
         vaoW={vaoW}
         vaoD={vaoD}
-        piso={2 * t}
+        piso={comFundo ? 2 * t : t}
         t={t}
         showEdges={showEdges}
       />
@@ -1640,11 +1850,11 @@ function ColarinhoMesh({
        * deslocamento animado é uma transformação só.
        */}
       <group ref={tampaRef} visible={!semTampa} position={[0, tampaFechada + subidaMaxima * abertura, 0]}>
-        {painel(caixaW, t, caixaD, 0, hl - t / 2, 0, "tampa-topo")}
-        {painel(t, hl - t, caixaD, -(caixaW - t) / 2, (hl - t) / 2, 0, "tampa-esq")}
-        {painel(t, hl - t, caixaD, (caixaW - t) / 2, (hl - t) / 2, 0, "tampa-dir")}
-        {painel(caixaW - 2 * t, hl - t, t, 0, (hl - t) / 2, (caixaD - t) / 2, "tampa-frente")}
-        {painel(caixaW - 2 * t, hl - t, t, 0, (hl - t) / 2, -(caixaD - t) / 2, "tampa-tras")}
+        {painel(caixaW, t, caixaD, 0, hl - t / 2, 0, "tampa-topo", { ...tampa("baixo"), topo: cores.lidTop })}
+        {painel(t, hl - t, caixaD, -(caixaW - t) / 2, (hl - t) / 2, 0, "tampa-esq", tampa("direita"))}
+        {painel(t, hl - t, caixaD, (caixaW - t) / 2, (hl - t) / 2, 0, "tampa-dir", tampa("esquerda"))}
+        {painel(caixaW - 2 * t, hl - t, t, 0, (hl - t) / 2, (caixaD - t) / 2, "tampa-frente", tampa("tras"))}
+        {painel(caixaW - 2 * t, hl - t, t, 0, (hl - t) / 2, -(caixaD - t) / 2, "tampa-tras", tampa("frente"))}
       </group>
     </group>
   );
@@ -1654,7 +1864,7 @@ function ColarinhoMesh({
  * A família do colarinho em cilindro: base, colarinho e tampa como COPOS.
  *
  * As mesmas alturas e posições do ColarinhoMesh, desenhadas por revolução como
- * o tubo (ver perfilCopo e perfilTampa): o colarinho é um copo dentro do copo
+ * o tubo (ver perfilCopo e perfilTampa): o colarinho é um anel dentro do copo
  * da base, e a tampa um copo invertido com o mesmo raio da base.
  */
 function ColarinhoRedondoMesh({
@@ -1665,9 +1875,8 @@ function ColarinhoRedondoMesh({
   diametroMenorMm,
   heightMm,
   abertura,
-  colorHex,
-  textureUrl,
-  collarColorHex,
+  cores,
+  acetato,
   showEdges,
 }: {
   geometria: ReturnType<typeof geometriaDoColarinho>;
@@ -1678,30 +1887,12 @@ function ColarinhoRedondoMesh({
   diametroMenorMm: number | null;
   heightMm: number;
   abertura: number;
-  colorHex: string;
-  textureUrl?: string | null;
-  collarColorHex?: string | null;
+  cores: BoxColors;
+  acetato: boolean;
   showEdges: boolean;
 }) {
   const { layout: l, lid } = geometria;
   const profundidadeMm = diametroMenorMm ?? l.baseW;
-
-  // DoubleSide pelo mesmo motivo do tubo: a revolução gera os triângulos ao
-  // contrário das normais, e o interior do copo é superfície visível.
-  const material = (
-    <Suspense fallback={<FlatMaterial colorHex={colorHex} side={THREE.DoubleSide} />}>
-      {textureUrl ? (
-        <TexturedMaterial url={textureUrl} colorHex={colorHex} side={THREE.DoubleSide} />
-      ) : (
-        <FlatMaterial colorHex={colorHex} side={THREE.DoubleSide} />
-      )}
-    </Suspense>
-  );
-  const materialDoColarinho = collarColorHex ? (
-    <FlatMaterial colorHex={collarColorHex} side={THREE.DoubleSide} />
-  ) : (
-    material
-  );
 
   const vaoMm = heightMm * LID_GAP_RATIO;
   const alturaAbertaMm = geometria.t + l.collarH + vaoMm + lid.heightMm;
@@ -1738,7 +1929,7 @@ function ColarinhoRedondoMesh({
 
   const subidaMaxima = colarinhoTopo - tampaFechada + vaoMm * fator;
 
-  const tampaRef = useRef<THREE.Mesh>(null);
+  const tampaRef = useRef<THREE.Group>(null);
   const suave = useAberturaSuave(abertura);
 
   useFrame(() => {
@@ -1750,40 +1941,44 @@ function ColarinhoRedondoMesh({
   return (
     <group>
       <group scale={[1, 1, achatamento]}>
-        <mesh castShadow receiveShadow>
-          <latheGeometry args={[perfilCopo(rCaixa, rCaixa + t, hb, t), TUBO_SEGMENTOS]} />
-          {material}
-          {showEdges && <Vincos threshold={30} />}
-        </mesh>
+        <Copo
+          rInterno={rCaixa}
+          rExterno={rCaixa + t}
+          altura={hb}
+          fundo={t}
+          fora={cores.base}
+          dentro={cores.baseInside}
+          showEdges={showEdges}
+        />
 
-        <mesh position={[0, t, 0]} castShadow receiveShadow>
-          <latheGeometry args={[perfilCopo(rVao, rColar, hc, t), TUBO_SEGMENTOS]} />
-          {materialDoColarinho}
-          {showEdges && <Vincos threshold={30} />}
-        </mesh>
+        {/* O colarinho é uma tira em volta: não tem fundo. */}
+        <group position={[0, t, 0]}>
+          <Revolucao
+            perfil={perfilAnel(rVao, rColar, hc)}
+            cor={cores.collar}
+            acetato={acetato}
+            showEdges={showEdges}
+          />
+        </group>
 
-        <mesh
+        <group
           ref={tampaRef}
           visible={!semTampa}
           position={[0, tampaFechada + subidaMaxima * abertura, 0]}
-          castShadow
-          receiveShadow
         >
-          <latheGeometry args={[perfilTampa(rCaixa, rCaixa + t, hl, t), TUBO_SEGMENTOS]} />
-          {material}
-          {showEdges && <Vincos threshold={30} />}
-        </mesh>
+          <TampaRedonda rInterno={rCaixa} rExterno={rCaixa + t} altura={hl} topo={t} cores={cores} showEdges={showEdges} />
+        </group>
       </group>
 
       {/* Fora do grupo achatado: a placa já tem os dois diâmetros. */}
       <DentroDaCaixa
         placa={placa}
         berco={berco}
-        alto={tampaFechada + hl - 3.1 * t}
+        alto={tampaFechada + hl - 2.1 * t}
         fator={fator}
         vaoW={2 * rVao}
         vaoD={2 * rVao * achatamento}
-        piso={2 * t}
+        piso={t}
         t={t}
         redonda
         showEdges={showEdges}
@@ -2034,26 +2229,47 @@ function CaixaEnvioMesh({
  * "U" produz um tubo com parede real, coerente com as caixas ocas.
  */
 function perfilCopo(rInterno: number, rExterno: number, altura: number, fundo: number) {
-  return comQuinasVivas([
-    new THREE.Vector2(0, 0),
+  return {
+    fora: [
+      new THREE.Vector2(0, 0),
+      new THREE.Vector2(rExterno, 0),
+      new THREE.Vector2(rExterno, altura),
+      new THREE.Vector2(rInterno, altura),
+    ],
+    dentro: [
+      new THREE.Vector2(rInterno, altura),
+      new THREE.Vector2(rInterno, fundo),
+      new THREE.Vector2(0, fundo),
+    ],
+  };
+}
+
+/** Perfil da tampa: um copo invertido, aberto embaixo. O topo tem papel próprio. */
+function perfilTampa(rInterno: number, rExterno: number, altura: number, topo: number) {
+  return {
+    topo: [new THREE.Vector2(0, altura), new THREE.Vector2(rExterno, altura)],
+    saia: [
+      new THREE.Vector2(rExterno, altura),
+      new THREE.Vector2(rExterno, 0),
+      new THREE.Vector2(rInterno, 0),
+    ],
+    dentro: [
+      new THREE.Vector2(rInterno, 0),
+      new THREE.Vector2(rInterno, altura - topo),
+      new THREE.Vector2(0, altura - topo),
+    ],
+  };
+}
+
+/** Perfil do colarinho: uma parede em volta, sem fundo. */
+function perfilAnel(rInterno: number, rExterno: number, altura: number) {
+  return [
+    new THREE.Vector2(rInterno, 0),
     new THREE.Vector2(rExterno, 0),
     new THREE.Vector2(rExterno, altura),
     new THREE.Vector2(rInterno, altura),
-    new THREE.Vector2(rInterno, fundo),
-    new THREE.Vector2(0, fundo),
-  ]);
-}
-
-/** Perfil da tampa: um copo invertido, aberto embaixo. */
-function perfilTampa(rInterno: number, rExterno: number, altura: number, topo: number) {
-  return comQuinasVivas([
-    new THREE.Vector2(0, altura),
-    new THREE.Vector2(rExterno, altura),
-    new THREE.Vector2(rExterno, 0),
     new THREE.Vector2(rInterno, 0),
-    new THREE.Vector2(rInterno, altura - topo),
-    new THREE.Vector2(0, altura - topo),
-  ]);
+  ];
 }
 
 /**
@@ -2077,6 +2293,95 @@ function comQuinasVivas(perfil: THREE.Vector2[]): THREE.Vector2[] {
   );
 }
 
+/** Uma superfície de revolução, de uma cor só. */
+function Revolucao({
+  perfil,
+  cor,
+  acetato = false,
+  showEdges,
+}: {
+  perfil: THREE.Vector2[];
+  cor: string;
+  acetato?: boolean;
+  showEdges: boolean;
+}) {
+  /*
+   * DoubleSide, e não o FrontSide dos painéis.
+   *
+   * O LatheGeometry gera os triângulos com orientação oposta à das normais
+   * que ele mesmo calcula. Com backface culling, a parede voltada para a
+   * câmera é descartada e o que aparece é a superfície de trás — o tubo
+   * parecia translúcido e com as cores invertidas.
+   *
+   * Desenhar as duas faces também é o correto para um recipiente ABERTO:
+   * o interior da peça é superfície visível de verdade, não um artefato.
+   * O shader inverte a normal nas faces de trás, então a iluminação sai
+   * certa dos dois lados.
+   */
+  return (
+    <CorDaPeca value={cor}>
+      <mesh key={acetato ? "acetato" : "papel"} castShadow={!acetato} receiveShadow={!acetato}>
+        <latheGeometry args={[comQuinasVivas(perfil), TUBO_SEGMENTOS]} />
+        {acetato ? <Acetato hex={cor} /> : <Superficie hex={cor} side={THREE.DoubleSide} redonda />}
+        {showEdges && <Vincos threshold={30} />}
+      </mesh>
+    </CorDaPeca>
+  );
+}
+
+function Copo({
+  rInterno,
+  rExterno,
+  altura,
+  fundo,
+  fora,
+  dentro,
+  showEdges,
+}: {
+  rInterno: number;
+  rExterno: number;
+  altura: number;
+  fundo: number;
+  fora: string;
+  dentro: string;
+  showEdges: boolean;
+}) {
+  const perfil = perfilCopo(rInterno, rExterno, altura, fundo);
+
+  return (
+    <>
+      <Revolucao perfil={perfil.fora} cor={fora} showEdges={showEdges} />
+      <Revolucao perfil={perfil.dentro} cor={dentro} showEdges={showEdges} />
+    </>
+  );
+}
+
+function TampaRedonda({
+  rInterno,
+  rExterno,
+  altura,
+  topo,
+  cores,
+  showEdges,
+}: {
+  rInterno: number;
+  rExterno: number;
+  altura: number;
+  topo: number;
+  cores: BoxColors;
+  showEdges: boolean;
+}) {
+  const perfil = perfilTampa(rInterno, rExterno, altura, topo);
+
+  return (
+    <>
+      <Revolucao perfil={perfil.topo} cor={cores.lidTop} showEdges={showEdges} />
+      <Revolucao perfil={perfil.saia} cor={cores.lid} showEdges={showEdges} />
+      <Revolucao perfil={perfil.dentro} cor={cores.lidInside} showEdges={showEdges} />
+    </>
+  );
+}
+
 /**
  * Embalagem cilíndrica: corpo + tampa, ambos por revolução.
  *
@@ -2095,8 +2400,7 @@ function TuboMesh({
   berco,
   semTampa,
   abertura,
-  colorHex,
-  textureUrl,
+  cores,
   showEdges,
 }: {
   diametroMm: number;
@@ -2109,32 +2413,9 @@ function TuboMesh({
   berco: CradleScene | null;
   semTampa: boolean;
   abertura: number;
-  colorHex: string;
-  textureUrl?: string | null;
+  cores: BoxColors;
   showEdges: boolean;
 }) {
-  /*
-   * DoubleSide, e não o FrontSide dos painéis.
-   *
-   * O LatheGeometry gera os triângulos com orientação oposta à das normais
-   * que ele mesmo calcula. Com backface culling, a parede voltada para a
-   * câmera é descartada e o que aparece é a superfície de trás — o tubo
-   * parecia translúcido e com as cores invertidas.
-   *
-   * Desenhar as duas faces também é o correto para um recipiente ABERTO:
-   * o interior da peça é superfície visível de verdade, não um artefato.
-   * O shader inverte a normal nas faces de trás, então a iluminação sai
-   * certa dos dois lados.
-   */
-  const material = (
-    <Suspense fallback={<FlatMaterial colorHex={colorHex} side={THREE.DoubleSide} />}>
-      {textureUrl ? (
-        <TexturedMaterial url={textureUrl} colorHex={colorHex} side={THREE.DoubleSide} />
-      ) : (
-        <FlatMaterial colorHex={colorHex} side={THREE.DoubleSide} />
-      )}
-    </Suspense>
-  );
   const alturaConjunto = tampaMm
     ? alturaMm * (1 + LID_GAP_RATIO) + tampaMm.heightMm
     : alturaMm;
@@ -2150,8 +2431,6 @@ function TuboMesh({
   const t = Math.min(Math.max(espessuraMm * fator, MIN_WALL_UNITS), raio / 3);
 
   const altura = alturaMm * fator;
-
-  const corpo = perfilCopo(raio, raio + t, altura, t);
 
   const alturaTampa = (tampaMm?.heightMm ?? 0) * fator;
 
@@ -2171,17 +2450,12 @@ function TuboMesh({
     ? {
         // lid.widthMm é o diâmetro INTERNO da tampa: ela desliza por fora do
         // corpo, então o raio interno dela já embute a folga de encaixe.
-        perfil: perfilTampa(
-          (tampaMm.widthMm / 2) * fator,
-          (tampaMm.widthMm / 2) * fator + t,
-          alturaTampa,
-          t,
-        ),
+        rInterno: (tampaMm.widthMm / 2) * fator,
         y: tampaFechadaY + (tampaAbertaY - tampaFechadaY) * abertura,
       }
     : null;
 
-  const tampaRef = useRef<THREE.Mesh>(null);
+  const tampaRef = useRef<THREE.Group>(null);
   const suave = useAberturaSuave(abertura);
 
   useFrame(() => {
@@ -2194,24 +2468,27 @@ function TuboMesh({
   return (
     <group>
       <group scale={[1, 1, achatamento]}>
-        <mesh castShadow receiveShadow>
-          <latheGeometry args={[corpo, TUBO_SEGMENTOS]} />
-          {material}
-          {showEdges && <Vincos threshold={30} />}
-        </mesh>
+        <Copo
+          rInterno={raio}
+          rExterno={raio + t}
+          altura={altura}
+          fundo={t}
+          fora={cores.base}
+          dentro={cores.baseInside}
+          showEdges={showEdges}
+        />
 
         {tampa && (
-          <mesh
-            ref={tampaRef}
-            visible={!semTampa}
-            position={[0, tampa.y, 0]}
-            castShadow
-            receiveShadow
-          >
-            <latheGeometry args={[tampa.perfil, TUBO_SEGMENTOS]} />
-            {material}
-            {showEdges && <Vincos threshold={30} />}
-          </mesh>
+          <group ref={tampaRef} visible={!semTampa} position={[0, tampa.y, 0]}>
+            <TampaRedonda
+              rInterno={tampa.rInterno}
+              rExterno={tampa.rInterno + t}
+              altura={alturaTampa}
+              topo={t}
+              cores={cores}
+              showEdges={showEdges}
+            />
+          </group>
         )}
       </group>
 
@@ -2232,6 +2509,80 @@ function TuboMesh({
   );
 }
 
+/** Onde a alça prende, em fração da altura da parede. */
+const ALCA_PRESA = 0.78;
+
+/**
+ * As alças da cesta, em mm. O documento não dá medida: a forma é proporcional à
+ * caixa, e só o desenho a usa. Duas ficam nas pontas do lado mais comprido; uma
+ * só passa por cima.
+ */
+function medidasDasAlcas(largura: number, profundidade: number, quantas: number) {
+  const vao = quantas >= 2 ? 0.45 * Math.min(largura, profundidade) : Math.max(largura, profundidade);
+
+  return { vao, sobe: (quantas >= 2 ? 0.5 : 0.45) * vao };
+}
+
+function AlcasMesh({
+  alcas,
+  w,
+  h,
+  d,
+  t,
+}: {
+  alcas: BasketHandles;
+  w: number;
+  h: number;
+  d: number;
+  t: number;
+}) {
+  const { vao, sobe } = medidasDasAlcas(w, d, alcas.count);
+  const raio = Math.max(0.3 * t, 0.009);
+  const duas = alcas.count >= 2;
+  const maior = Math.max(w, d);
+  // Por fora das paredes, para não atravessá-las.
+  const meio = duas ? vao / 2 : maior / 2 + raio;
+
+  const curva = useMemo(() => {
+    const preso = h * ALCA_PRESA;
+    // Sobe reta até a borda e fecha em arco.
+    const arco = Array.from({ length: 13 }, (_, i) => {
+      const a = Math.PI * (1 - i / 12);
+      return new THREE.Vector3(meio * Math.cos(a), h + sobe * Math.sin(a), 0);
+    });
+
+    return new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-meio, preso, 0),
+      ...arco,
+      new THREE.Vector3(meio, preso, 0),
+    ]);
+  }, [meio, h, sobe]);
+
+  // Desenhada ao longo de X; `giro` a põe na parede certa.
+  const comprida = w >= d;
+  const giro = duas === comprida ? Math.PI / 2 : 0;
+  const lados = duas ? [-1, 1] : [0];
+
+  return lados.map((lado, i) => {
+    const fora = lado * (maior / 2 + raio);
+
+    return (
+      <group key={lado} position={comprida ? [fora, 0, 0] : [0, 0, fora]} rotation-y={giro}>
+        <mesh castShadow>
+          <tubeGeometry args={[curva, 48, raio, 10, false]} />
+          <FlatMaterial colorHex={alcas.colorHex} />
+        </mesh>
+        {[-1, 1].slice(0, Math.max(0, alcas.rivets - 2 * i)).map((ponta) => (
+          <mesh key={ponta} position={[ponta * meio, h * ALCA_PRESA, 0]} castShadow>
+            <sphereGeometry args={[1.9 * raio, 16, 12]} />
+            <meshStandardMaterial color="#8A8F98" roughness={0.35} metalness={0.85} />
+          </mesh>
+        ))}
+      </group>
+    );
+  });
+}
+
 /**
  * A malha da embalagem — uma caixa OCA, montada painel a painel.
  *
@@ -2245,9 +2596,17 @@ function TuboMesh({
  * reusá-la em thumbnails, no PDF do orçamento ou em testes.
  */
 export function BoxMesh(props: BoxMeshProps) {
+  const { textureUrl, colorHex = COR_PADRAO, colors, reliefs = SEM_RELEVO } = props;
+  const hex = colors?.base ?? colorHex;
+  const textura = useMemo(() => (textureUrl ? { url: textureUrl, hex } : null), [textureUrl, hex]);
+
   return (
-    <CorDaPeca value={props.colorHex ?? COR_PADRAO}>
-      <Embalagem {...props} />
+    <CorDaPeca value={colorHex}>
+      <Textura value={textura}>
+        <Relevos value={reliefs}>
+          <Embalagem {...props} />
+        </Relevos>
+      </Textura>
     </CorDaPeca>
   );
 }
@@ -2263,13 +2622,13 @@ function Embalagem({
   boxModel = "rsc",
   thicknessMm,
   colorHex = COR_PADRAO,
-  textureUrl,
+  colors = null,
+  handles = null,
   showEdges = true,
   aperture = 1,
   lidWidthMm = null,
   lidDepthMm = null,
   lidHeightMm = null,
-  collarColorHex = null,
   plateColorHex = null,
   cradle = null,
   openView = false,
@@ -2280,6 +2639,15 @@ function Embalagem({
   // Blindagem contra valor fora da faixa: o slider entrega 0–1, mas o
   // componente é público e uma abertura negativa inverteria a dobradiça.
   const abertura = Math.min(Math.max(aperture, 0), 1);
+  const cores: BoxColors = colors ?? {
+    base: colorHex,
+    baseInside: colorHex,
+    lid: colorHex,
+    lidTop: colorHex,
+    lidInside: colorHex,
+    collar: colorHex,
+    collarInside: colorHex,
+  };
   const aberturaSuave = useAberturaSuave(abertura);
   const grupo = useRef<THREE.Group>(null);
 
@@ -2299,6 +2667,7 @@ function Embalagem({
 
   const placaRef = useRef<THREE.Mesh>(null);
   const bercoRef = useRef<THREE.Group>(null);
+  const alcasRef = useRef<THREE.Group>(null);
 
   /**
    * Alvo da animação: valor comum de render, capturado por closure no useFrame.
@@ -2318,6 +2687,8 @@ function Embalagem({
       lidWidthMm,
       lidDepthMm,
       lidHeightMm,
+      sheetParams,
+      handles,
     }),
   );
 
@@ -2343,6 +2714,7 @@ function Embalagem({
       lid_width_mm: lidWidthMm,
       lid_depth_mm: lidDepthMm,
       lid_height_mm: lidHeightMm,
+      sheet_params: sheetParams,
     },
   );
   const temTampa = tampaMm !== null;
@@ -2357,7 +2729,7 @@ function Embalagem({
       ? {
           larguraMm: medidasDaPlaca.length,
           profundidadeMm: medidasDaPlaca.width,
-          corHex: plateColorHex ?? colorHex,
+          corHex: plateColorHex ?? cores.base,
         }
       : null;
 
@@ -2434,6 +2806,7 @@ function Embalagem({
 
     // O berço é montado no tamanho final e acompanha a caixa enquanto ela cresce.
     bercoRef.current?.scale.set(w / alvo.x, h / alvo.y, d / alvo.z);
+    alcasRef.current?.scale.set(w / alvo.x, h / alvo.y, d / alvo.z);
 
     // Placa de elevação: deitada no fundo (ver PlacaMesh, a das outras famílias).
     if (placa) {
@@ -2477,24 +2850,17 @@ function Embalagem({
     // Topo da tampa.
     set(tampaTopo, tw, t, td, 0, base + th - t / 2, 0);
 
-    // Saias descendo a partir do topo.
-    set(tampaEsq, t, th, td, -(tw - t) / 2, base + th / 2, 0);
-    set(tampaDir, t, th, td, (tw - t) / 2, base + th / 2, 0);
-    set(tampaFrente, twInterna, th, t, 0, base + th / 2, (td - t) / 2);
-    set(tampaTras, twInterna, th, t, 0, base + th / 2, -(td - t) / 2);
+    // Saias descendo por baixo do topo: na mesma altura as duas faces piscariam.
+    const saia = Math.max(th - t, 0.001);
+    set(tampaEsq, t, saia, td, -(tw - t) / 2, base + saia / 2, 0);
+    set(tampaDir, t, saia, td, (tw - t) / 2, base + saia / 2, 0);
+    set(tampaFrente, twInterna, saia, t, 0, base + saia / 2, (td - t) / 2);
+    set(tampaTras, twInterna, saia, t, 0, base + saia / 2, -(td - t) / 2);
   });
 
-  // Um elemento de material reutilizado em todos os painéis. A textura em si é
-  // cacheada por URL pelo useTexture, então não há recarga por painel.
-  const material = (
-    <Suspense fallback={<FlatMaterial colorHex={colorHex} />}>
-      {textureUrl ? (
-        <TexturedMaterial url={textureUrl} colorHex={colorHex} />
-      ) : (
-        <FlatMaterial colorHex={colorHex} />
-      )}
-    </Suspense>
-  );
+  // Caixa de envio: uma chapa só, de uma cor só.
+  const material = <Superficie hex={cores.base} />;
+  const tipoDeColarinho = sheetParams?.collar_type ?? "board";
 
   /*
    * Modelos cilíndricos são desenhados por revolução, não por painéis planos.
@@ -2523,9 +2889,8 @@ function Embalagem({
         semTampa={openView}
         heightMm={heightMm}
         abertura={abertura}
-        colorHex={colorHex}
-        textureUrl={textureUrl}
-        collarColorHex={collarColorHex}
+        cores={cores}
+        acetato={tipoDeColarinho === "acetate"}
         showEdges={showEdges}
       />
     );
@@ -2551,16 +2916,14 @@ function Embalagem({
         semTampa={openView}
         heightMm={heightMm}
         abertura={abertura}
-        material={material}
-        materialDoColarinho={
-          collarColorHex ? <FlatMaterial colorHex={collarColorHex} /> : material
-        }
+        cores={cores}
+        tipo={tipoDeColarinho}
         showEdges={showEdges}
       />
     );
   }
 
-  if (boxModel === "sleeve" || boxModel === "drawer") {
+  if (temGaveta(boxModel)) {
     return (
       <GavetaMesh
         widthMm={widthMm}
@@ -2568,9 +2931,10 @@ function Embalagem({
         depthMm={depthMm}
         espessuraMm={thicknessMm ?? 0}
         abertura={abertura}
-        material={material}
+        cores={cores}
         showEdges={showEdges}
-        fundoFechado={boxModel === "drawer"}
+        fundoFechado={boxModel !== "sleeve"}
+        placa={placa}
         berco={cradle}
         semTampa={openView}
       />
@@ -2589,7 +2953,7 @@ function Embalagem({
         depthMm={depthMm}
         espessuraMm={thicknessMm ?? 0}
         abertura={abertura}
-        material={material}
+        cores={cores}
         showEdges={showEdges}
       />
     );
@@ -2627,8 +2991,7 @@ function Embalagem({
         berco={cradle}
         semTampa={openView}
         abertura={abertura}
-        colorHex={colorHex}
-        textureUrl={textureUrl}
+        cores={cores}
         showEdges={showEdges}
       />
     );
@@ -2641,24 +3004,24 @@ function Embalagem({
   return (
     <group ref={grupo}>
       {/* Fundo: presente em tudo, menos na luva (tubo aberto nas duas pontas). */}
-      {!aberturas.fundo && <Painel refObj={fundo} material={material} showEdges={showEdges} />}
+      {!aberturas.fundo && <Painel refObj={fundo} fora={cores.base} dentro={cores.baseInside} face="cima" showEdges={showEdges} />}
 
       {/* Tampa: ausente na bandeja e no RSC — é a "caixa sem tampa". */}
-      {!aberturas.topo && !openView && <Painel refObj={tampa} material={material} showEdges={showEdges} />}
+      {!aberturas.topo && !openView && <Painel refObj={tampa} fora={cores.base} dentro={cores.baseInside} face="baixo" showEdges={showEdges} />}
 
-      <Painel refObj={esquerda} material={material} showEdges={showEdges} />
-      <Painel refObj={direita} material={material} showEdges={showEdges} />
-      <Painel refObj={frente} material={material} showEdges={showEdges} />
-      <Painel refObj={tras} material={material} showEdges={showEdges} />
+      <Painel refObj={esquerda} fora={cores.base} dentro={cores.baseInside} face="direita" showEdges={showEdges} />
+      <Painel refObj={direita} fora={cores.base} dentro={cores.baseInside} face="esquerda" showEdges={showEdges} />
+      <Painel refObj={frente} fora={cores.base} dentro={cores.baseInside} face="tras" showEdges={showEdges} />
+      <Painel refObj={tras} fora={cores.base} dentro={cores.baseInside} face="frente" showEdges={showEdges} />
 
       {placa && (
-        <CorDaPeca value={placa.corHex}>
-          <Painel
-            refObj={placaRef}
-            material={<FlatMaterial colorHex={placa.corHex} />}
-            showEdges={showEdges}
-          />
-        </CorDaPeca>
+        <Painel
+          refObj={placaRef}
+          fora={placa.corHex}
+          dentro={placa.corHex}
+          face="cima"
+          showEdges={showEdges}
+        />
       )}
 
       {cradle && (
@@ -2676,14 +3039,20 @@ function Embalagem({
         </group>
       )}
 
+      {handles && (
+        <group ref={alcasRef}>
+          <AlcasMesh alcas={handles} w={alvo.x} h={alvo.y} d={alvo.z} t={parede} />
+        </group>
+      )}
+
       {/* Tampa telescópica, flutuando acima da base (vista explodida). */}
       {temTampa && !openView && (
         <>
-          <Painel refObj={tampaTopo} material={material} showEdges={showEdges} />
-          <Painel refObj={tampaEsq} material={material} showEdges={showEdges} />
-          <Painel refObj={tampaDir} material={material} showEdges={showEdges} />
-          <Painel refObj={tampaFrente} material={material} showEdges={showEdges} />
-          <Painel refObj={tampaTras} material={material} showEdges={showEdges} />
+          <Painel refObj={tampaTopo} fora={cores.lid} topo={cores.lidTop} dentro={cores.lidInside} face="baixo" showEdges={showEdges} />
+          <Painel refObj={tampaEsq} fora={cores.lid} dentro={cores.lidInside} face="direita" showEdges={showEdges} />
+          <Painel refObj={tampaDir} fora={cores.lid} dentro={cores.lidInside} face="esquerda" showEdges={showEdges} />
+          <Painel refObj={tampaFrente} fora={cores.lid} dentro={cores.lidInside} face="tras" showEdges={showEdges} />
+          <Painel refObj={tampaTras} fora={cores.lid} dentro={cores.lidInside} face="frente" showEdges={showEdges} />
         </>
       )}
     </group>

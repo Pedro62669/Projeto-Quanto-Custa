@@ -167,6 +167,24 @@ final readonly class PricingInput
          * }|null>
          */
         public array $pieceCosts = [],
+
+        /**
+         * As linhas digitadas da ficha, em qualquer modelo. Ver ExtraLines.
+         *
+         * @var list<array<string, mixed>>
+         */
+        public array $extraLines = [],
+
+        /**
+         * O material de cada linha digitada, pelo id dela, já em números. Null
+         * ou ausente = sem material, e a linha não é cobrada.
+         *
+         * @var array<string, array{
+         *     cost_per_m2: float|null, cost_per_piece: float|null, sheet_cost: float|null,
+         *     sheet_width_mm: float|null, sheet_length_mm: float|null, allow_rotation: bool
+         * }|null>
+         */
+        public array $extraCosts = [],
     ) {}
 
     /**
@@ -188,6 +206,7 @@ final readonly class PricingInput
         array $customParts = [],
         ?float $collarWrapCostPerM2 = null,
         array $pieceCosts = [],
+        array $extraCosts = [],
     ): self {
         $boxModel = BoxModel::from($data['box_model'] ?? BoxModel::Rsc->value);
 
@@ -258,6 +277,8 @@ final readonly class PricingInput
 
             sheetParams: $boxModel->usesSheetPieces() ? ($data['sheet_params'] ?? []) : [],
             pieceCosts: $boxModel->usesSheetPieces() ? $pieceCosts : [],
+            extraLines: $data['extra_lines'] ?? [],
+            extraCosts: $extraCosts,
         );
     }
 }

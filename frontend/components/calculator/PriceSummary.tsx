@@ -164,6 +164,9 @@ export function PriceSummary() {
           {result.cradle_cost > 0 && (
             <CostLine label="Berço" value={money(result.cradle_cost, 4)} />
           )}
+          {result.extra_cost > 0 && (
+            <CostLine label="Outros itens" value={money(result.extra_cost, 4)} />
+          )}
 
           <CostLine label="Mão de obra" value={money(result.labor_cost, 4)} />
           <CostLine
@@ -369,7 +372,8 @@ function CostDistribution({
     result.material_cost +
       result.wrap_cost +
       result.hardware_cost +
-      result.cradle_cost,
+      result.cradle_cost +
+      result.extra_cost,
   );
   const trabalho = porLote(result.labor_cost);
   const operacao = porLote(

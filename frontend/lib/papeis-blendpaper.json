@@ -1,0 +1,454 @@
+{
+  "fonte": "https://blendpaper.com.br",
+  "observacao": "HEX aproximado, medido nas fotos do site (mediana dos pixels); nao e codigo oficial. Gramaturas em g/m2 informadas por linha ou textura, nao por cor.",
+  "papeis": [
+    {
+      "nome": "Amsterdam",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#9388C8",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Aruba",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#00D6CF",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Bahamas",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#52C2D5",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Brasil",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#02916A",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Buenos Aires",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#7DCD8C",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Cancun",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#E25D97",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Cartagena",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#F17202",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Cazaquistão",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#B2DAD1",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Costa do Marfim",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#F4BBA5",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Costa Rica",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#F5896A",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Dinamarca",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#EDBECE",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Dubai",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#5B616D",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Fidji",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#E4B3B3",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Grécia",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#0190CC",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Havana",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#AE8467",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Jamaica",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#F1A801",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Macedônia",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#F2DF9E",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Madrid",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#ECC299",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Marrocos",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#463939",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Milano",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#B1B9C1",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Nice",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#84ABC5",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Paris",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#B5D4E0",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Pequim",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#CA3A4B",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Porto Seguro",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#1C466D",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Rio de Janeiro",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#F0CD3A",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Roma",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#CCCECB",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Sahara",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#FCEBC3",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Santiago",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#334C4A",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Santorini",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#BACFE1",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "São Francisco",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#A8B3CA",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Sri Lanka",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#D6C3DB",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Tahiti",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#BAE0CE",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Tóquio",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#DB1824",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Toronto",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#3B659B",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Veneza",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#7BE9BC",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Verona",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#E9D4E0",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Egito",
+      "linha": "Colorplus",
+      "textura": "Liso",
+      "hex": "#EACDBB",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Los Angeles",
+      "linha": "Ultrablack",
+      "textura": "Liso",
+      "hex": "#1D202D",
+      "gramaturas": [80, 120, 180, 240, 250, 320]
+    },
+    {
+      "nome": "Los Angeles Metalizado",
+      "linha": "Ultrablack",
+      "textura": "Metalizado",
+      "hex": "#1F252F",
+      "gramaturas": [80, 120, 180, 240, 250, 320]
+    },
+    {
+      "nome": "Los Angeles Microcotelê",
+      "linha": "Ultrablack",
+      "textura": "Microcotelê",
+      "hex": "#1F212D",
+      "gramaturas": [80, 120, 180, 240, 250, 320]
+    },
+    {
+      "nome": "Los Angeles Telado",
+      "linha": "Ultrablack",
+      "textura": "Telado",
+      "hex": "#2D2D39",
+      "gramaturas": [80, 120, 180, 240, 250, 320]
+    },
+    {
+      "nome": "Sutille Alaska",
+      "linha": "Markatto",
+      "textura": "Lisa",
+      "hex": "#E2E7EC",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Sutille Aspen",
+      "linha": "Markatto",
+      "textura": "Lisa",
+      "hex": "#E1E3E2",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Sutille Majorca",
+      "linha": "Markatto",
+      "textura": "Lisa",
+      "hex": "#E7E4D7",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Sutille Marfim",
+      "linha": "Markatto",
+      "textura": "Lisa",
+      "hex": "#E9E7DB",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Sutille Marfim Microcotelê",
+      "linha": "Markatto",
+      "textura": "Microcotelê",
+      "hex": "#E7E6DA",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Sutille Marfim Telado",
+      "linha": "Markatto",
+      "textura": "Telado",
+      "hex": "#E6E3D6",
+      "gramaturas": [80, 120, 180, 240]
+    },
+    {
+      "nome": "Stile Avório",
+      "linha": "Markatto",
+      "textura": "Ondas",
+      "hex": "#C7C7C1",
+      "gramaturas": [100, 120, 170, 250, 320]
+    },
+    {
+      "nome": "Stile Bianco",
+      "linha": "Markatto",
+      "textura": "Ondas",
+      "hex": "#D3D7DA",
+      "gramaturas": [100, 120, 170, 250, 320]
+    },
+    {
+      "nome": "Stile Naturale",
+      "linha": "Markatto",
+      "textura": "Ondas",
+      "hex": "#E9EBE8",
+      "gramaturas": [100, 120, 170, 250, 320]
+    },
+    {
+      "nome": "Opalina",
+      "linha": "Markatto",
+      "textura": "Lisa",
+      "hex": "#CAD1E3",
+      "gramaturas": [120, 180, 220, 225, 240, 246]
+    },
+    {
+      "nome": "Opalina Dapple",
+      "linha": "Markatto",
+      "textura": "Dapple",
+      "hex": "#DBDEEF",
+      "gramaturas": [120, 180, 220, 225, 240, 246]
+    },
+    {
+      "nome": "Opalina Microcotelê",
+      "linha": "Markatto",
+      "textura": "Microcotelê",
+      "hex": "#C4CDEB",
+      "gramaturas": [120, 180, 220, 225, 240, 246]
+    },
+    {
+      "nome": "Opalina Telado",
+      "linha": "Markatto",
+      "textura": "Telado",
+      "hex": "#D4D7E9",
+      "gramaturas": [120, 180, 220, 225, 240, 246]
+    },
+    {
+      "nome": "Finezza Avorio",
+      "linha": "Markatto",
+      "textura": "Linhas finas paralelas",
+      "hex": "#E7EAD5",
+      "gramaturas": [120, 170, 250, 320]
+    },
+    {
+      "nome": "Finezza Bianco",
+      "linha": "Markatto",
+      "textura": "Linhas finas paralelas",
+      "hex": "#DCE3E3",
+      "gramaturas": [120, 170, 250, 320]
+    },
+    {
+      "nome": "Finezza Naturale",
+      "linha": "Markatto",
+      "textura": "Linhas finas paralelas",
+      "hex": "#E2E7DE",
+      "gramaturas": [120, 170, 250, 320]
+    },
+    {
+      "nome": "Concetto Avorio",
+      "linha": "Markatto",
+      "textura": "Geométrica (diamantes)",
+      "hex": "#E1E3DE",
+      "gramaturas": [120, 170, 250, 320]
+    },
+    {
+      "nome": "Concetto Bianco",
+      "linha": "Markatto",
+      "textura": "Geométrica (diamantes)",
+      "hex": "#E4E6E7",
+      "gramaturas": [120, 170, 250, 320]
+    },
+    {
+      "nome": "Concetto Naturale",
+      "linha": "Markatto",
+      "textura": "Geométrica (diamantes)",
+      "hex": "#E2E6E7",
+      "gramaturas": [120, 170, 250, 320]
+    },
+    {
+      "nome": "Sensazione Bianco",
+      "linha": "Markatto",
+      "textura": "Gofrado sutil",
+      "hex": "#E6E5E1",
+      "gramaturas": [120, 170, 250]
+    },
+    {
+      "nome": "Sensazione Naturale",
+      "linha": "Markatto",
+      "textura": "Gofrado sutil",
+      "hex": "#EDECD8",
+      "gramaturas": [120, 170, 250]
+    },
+    {
+      "nome": "Ispirazione Bianco",
+      "linha": "Markatto",
+      "textura": "Gofrado profundo",
+      "hex": "#D6D8D4",
+      "gramaturas": [120, 170, 250]
+    },
+    {
+      "nome": "Ispirazione Naturale",
+      "linha": "Markatto",
+      "textura": "Gofrado profundo",
+      "hex": "#DEDEC8",
+      "gramaturas": [120, 170, 250]
+    }
+  ]
+}

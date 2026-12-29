@@ -316,6 +316,8 @@ class QuoteController extends Controller
                 'cradle_layout' => $bom['cradle'] !== null && $bom['cradle']['type'] !== CradleType::DividerGrid->value
                     ? ($data['cradle_layout'] ?? null) : null,
 
+                'extra_lines' => ($data['extra_lines'] ?? []) ?: null,
+
                 'cost_setting_id' => $settings->id,
 
                 'notes' => $data['notes'] ?? null,
@@ -386,6 +388,7 @@ class QuoteController extends Controller
                     // com o valor da folha no dia. É o que a ficha técnica lê.
                     'sheet_materials' => $bom['sheet_materials'],
                     'cradle_materials' => $bom['cradle']['materials'] ?? [],
+                    'extra_materials' => $bom['extra_materials'],
                 ],
             ],
         ];
@@ -601,6 +604,10 @@ class QuoteController extends Controller
                     fn (?array $m) => $m['cost'] ?? null,
                     $bom['sheet_materials'] = $this->resolveSheetMaterials($data, $material, $bom),
                 ),
+                array_map(
+                    fn (?array $m) => $m['cost'] ?? null,
+                    $bom['extra_materials'] = $this->resolveExtraMaterials($data['extra_lines'] ?? []),
+                ),
             )
         );
     }
@@ -650,12 +657,63 @@ class QuoteController extends Controller
         return $saida;
     }
 
+    /**
+     * O material de cada linha digitada, pelo id dela. Null = ainda sem material.
+     *
+     * Aqui entra também o que se compra por peça: fita, caixa de envio. Se ele
+     * tem medida de folha no cadastro, a folha é o próprio item comprado.
+     *
+     * @param  list<array<string, mixed>>  $linhas
+     * @return array<string, array{id: int, name: string, cost: array<string, mixed>}|null>
+     */
+    private function resolveExtraMaterials(array $linhas): array
+    {
+        $cache = [];
+        $saida = [];
+
+        foreach ($linhas as $linha) {
+            $id = $linha['material_id'] ?? null;
+
+            if ($id === null) {
+                $saida[$linha['id']] = null;
+
+                continue;
+            }
+
+            $m = $cache[$id] ??= Material::active()->findOrFail($id);
+
+            if ($m->cost_unit->isVolumetric()) {
+                throw new \DomainException(sprintf(
+                    '"%s" é comprado em bloco e só pode ser usado como berço de espuma.', $m->name,
+                ));
+            }
+
+            $saida[$linha['id']] = $m->cost_unit->isAreaBased()
+                ? array_replace_recursive($this->materialDaPeca($m), ['cost' => ['cost_per_piece' => null]])
+                : [
+                    'id' => $m->id,
+                    'name' => $m->name,
+                    'cost' => [
+                        'cost_per_m2' => null,
+                        'cost_per_piece' => $m->costPerPiece(),
+                        'sheet_cost' => $m->sheetAreaM2() !== null ? $m->costPerPiece() : null,
+                        'sheet_width_mm' => $m->sheet_width_mm !== null ? (float) $m->sheet_width_mm : null,
+                        'sheet_length_mm' => $m->sheet_length_mm !== null ? (float) $m->sheet_length_mm : null,
+                        'allow_rotation' => $m->grain_direction?->permiteRotacao() ?? true,
+                    ],
+                ];
+        }
+
+        return $saida;
+    }
+
     /** @return array{id: int, name: string, cost: array<string, mixed>} */
     private function materialDaPeca(Material $m): array
     {
         return [
             'id' => $m->id,
             'name' => $m->name,
+            'thickness_mm' => $m->thickness_mm !== null ? (float) $m->thickness_mm : null,
             'cost' => [
                 'cost_per_m2' => $m->costPerSquareMeter(),
                 'sheet_cost' => $m->costPerSheet(),

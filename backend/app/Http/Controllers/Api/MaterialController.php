@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\MaterialResource;
 use App\Models\CostSetting;
 use App\Models\Material;
+use App\Models\SheetDefault;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
@@ -50,6 +51,11 @@ class MaterialController extends Controller
                     'label' => $m->label(),
                     'default_production_minutes' => $m->defaultProductionMinutes(),
                 ]),
+
+                // Como a empresa fabrica cada modelo. Objeto mesmo quando vazio.
+                'sheet_defaults' => (object) SheetDefault::query()->get()
+                    ->mapWithKeys(fn (SheetDefault $d): array => [$d->box_model->value => (object) $d->params])
+                    ->all(),
 
                 'limits' => [
                     'dimension_mm' => ['min' => 10, 'max' => 3000],

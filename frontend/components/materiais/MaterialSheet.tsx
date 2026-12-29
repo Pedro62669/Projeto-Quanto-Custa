@@ -244,6 +244,7 @@ export function MaterialSheet({
                 onChange={(v) => define("description", v)}
                 errors={errors}
                 maxLength={1000}
+                hint="Escreva a textura do papel (telado, microcotelê, ondas, gofrado, metalizado…) e ela aparece no 3D."
               />
             </section>
 

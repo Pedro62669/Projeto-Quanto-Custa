@@ -103,6 +103,16 @@ final readonly class PricingResult
          * @var list<array<string, mixed>>
          */
         public array $cradleLines = [],
+
+        /** Linhas digitadas: mensagem, embalagens e outros campos; 0 quando não há. */
+        public float $extraCost = 0.0,
+
+        /**
+         * Cada linha digitada, com o que rendeu e o que falta. Ver ExtraLines.
+         *
+         * @var list<array<string, mixed>>
+         */
+        public array $extraLines = [],
     ) {}
 
     /** @return array<string, mixed> */
@@ -140,6 +150,8 @@ final readonly class PricingResult
             'labor_share_percent' => $this->laborSharePercent,
             'sheet_lines' => $this->sheetLines,
             'cradle_lines' => $this->cradleLines,
+            'extra_cost' => $this->extraCost,
+            'extra_lines' => $this->extraLines,
         ];
     }
 }

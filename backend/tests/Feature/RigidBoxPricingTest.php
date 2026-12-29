@@ -12,6 +12,7 @@ use App\Models\CostSetting;
 use App\Models\Material;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Pricing\BlankCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
@@ -331,66 +332,47 @@ class RigidBoxPricingTest extends TestCase
         $this->assertFalse(BoxModel::RigidBookFlap->hasSeparateLid());
     }
 
-    #[Test]
-    public function a_aba_de_fechamento_encarece_cinza_e_papel(): void
+    /**
+     * As áreas do modelo na conta por área. O livro sem aba é cobrado por folha,
+     * então a comparação entre os dois é feita aqui, sem passar pela API.
+     *
+     * @return array{cinza: float, papel: float}
+     */
+    private function areasDaChapa(BoxModel $modelo): array
     {
-        $semAba = $this->actingAs($this->usuario)
-            ->postJson('/api/quotes/simulate', $this->spec([
-                'box_model' => 'rigid_book',
-                'components' => [['material_id' => $this->revestimento->id, 'role' => 'wrap']],
-            ]))->assertOk();
+        $calculadora = new BlankCalculator(thicknessMm: 2.0);
+        $chapa = $calculadora->blankDimensions($modelo, 200.0, 60.0, 150.0, null);
 
-        $comAba = $this->actingAs($this->usuario)
-            ->postJson('/api/quotes/simulate', $this->spec([
-                'box_model' => 'rigid_book_flap',
-                'components' => [['material_id' => $this->revestimento->id, 'role' => 'wrap']],
-            ]))->assertOk();
-
-        $this->assertGreaterThan(
-            $semAba->json('data.area_m2_per_unit'),
-            $comAba->json('data.area_m2_per_unit'),
-        );
-
-        $this->assertGreaterThan(
-            $semAba->json('data.wrap_area_m2_per_unit'),
-            $comAba->json('data.wrap_area_m2_per_unit'),
-        );
+        return [
+            'cinza' => $chapa['width'] * $chapa['height'] / 1_000_000,
+            'papel' => $calculadora->wrapAreaInSquareMeters($modelo, 200.0, 60.0, 150.0, null),
+        ];
     }
 
     #[Test]
-    public function a_canaleta_entra_no_papel_e_nao_no_papelao(): void
+    public function a_aba_de_fechamento_entra_no_cinza_e_a_canaleta_so_no_papel(): void
     {
+        $semAba = $this->areasDaChapa(BoxModel::RigidBook);
+        $comAba = $this->areasDaChapa(BoxModel::RigidBookFlap);
+
+        $this->assertGreaterThan($semAba['cinza'], $comAba['cinza']);
+
         /*
-         * O teste central do modelo. A aba acrescenta UM painel de cinza e UM
-         * painel MAIS UMA canaleta de papel. Então o papel tem que subir
-         * proporcionalmente MAIS que o cinza.
-         *
-         * Se alguém somar a canaleta também no cinza, os dois sobem na mesma
-         * proporção e este teste cai — que é exatamente o erro que ele existe
-         * para pegar, porque cobraria do cliente o ar da dobradiça.
+         * A aba acrescenta UM painel de cinza e UM painel MAIS UMA canaleta de
+         * papel: o papel sobe proporcionalmente MAIS que o cinza. Somar a
+         * canaleta também no cinza cobraria do cliente o ar da dobradiça.
          */
-        $semAba = $this->actingAs($this->usuario)
-            ->postJson('/api/quotes/simulate', $this->spec(['box_model' => 'rigid_book']))
-            ->assertOk();
-
-        $comAba = $this->actingAs($this->usuario)
-            ->postJson('/api/quotes/simulate', $this->spec(['box_model' => 'rigid_book_flap']))
-            ->assertOk();
-
-        $crescimentoCinza = $comAba->json('data.area_m2_per_unit')
-            / $semAba->json('data.area_m2_per_unit');
-
-        $crescimentoPapel = $comAba->json('data.wrap_area_m2_per_unit')
-            / $semAba->json('data.wrap_area_m2_per_unit');
-
-        $this->assertGreaterThan($crescimentoCinza, $crescimentoPapel);
+        $this->assertGreaterThan(
+            $comAba['cinza'] / $semAba['cinza'],
+            $comAba['papel'] / $semAba['papel'],
+        );
     }
 
     #[Test]
     public function a_caixa_livro_consome_mais_papel_que_papelao(): void
     {
         $response = $this->actingAs($this->usuario)
-            ->postJson('/api/quotes/simulate', $this->spec(['box_model' => 'rigid_book']))
+            ->postJson('/api/quotes/simulate', $this->spec(['box_model' => 'rigid_book_flap']))
             ->assertOk();
 
         // A assinatura de toda cartonagem rígida: o papel vira sobre as bordas.

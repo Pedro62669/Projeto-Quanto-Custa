@@ -3,8 +3,8 @@
  * (documento 3.8.1.3, grupos 1 e 2).
  *
  * ⚠️ Espelha LiftOffLidPieces.php. As fórmulas seguem o documento AO PÉ DA
- * LETRA, inclusive onde a tampa usa uma medida da base (T3 e T5). Não
- * "consertar" sem combinar com o dono do produto.
+ * LETRA, inclusive onde a tampa usa uma medida da base (T5 e T11 a
+ * T13). Não "consertar" sem combinar com o dono do produto.
  */
 
 import type { SheetParams, SheetPiece, SheetPieceKey, SidePart } from "./types";
@@ -40,6 +40,10 @@ export const SHEET_PARAM_DEFAULTS: Parametros = {
   base_wrap_margin_mm: 15,
   lid_wrap_margin_mm: 15,
   die_cut_margin_mm: 0,
+  // K7, também na redonda. Só vale para a tampa automática.
+  lid_extra_mm: 5,
+  // Só nos desenhos da ficha técnica: não entra em conta nenhuma.
+  thickness_compensation: 1,
   collar_type: "board",
   collar_cut: 1,
   collar_wrap: "single",
@@ -52,6 +56,12 @@ export const SHEET_PARAM_DEFAULTS: Parametros = {
   cover_wrap_margin_mm: 15,
   cover_gap_mm: 5,
   cover_guard_reduction_mm: 5,
+  book_parts: 3,
+  book_extra_width_mm: 10,
+  shell_cut: 3,
+  shell_extra_length_mm: 7,
+  shell_extra_width_mm: 6,
+  shell_extra_height_mm: 5,
   round_shape: "round",
   round_lid_fold_mm: 15,
   round_lid_fold_count: 1,
@@ -147,20 +157,33 @@ export function resolveSheetParams(params: SheetParams | null | undefined): Para
 }
 
 /**
- * A base sem a tampa: a caixa ímã e a cesta ou bandeja. As fórmulas são as
- * mesmas, menos B5, em que a margem K14 entra duas vezes, e não uma.
+ * A placa aberta em cada tipo de corte, com a margem dos dois lados (B1 a B4,
+ * T1, T2 e T4). ⚠️ Espelha LiftOffLidPieces::cut().
  */
+export function placaAberta(
+  corte: 1 | 2 | 3,
+  comprimento: number,
+  largura: number,
+  altura: number,
+  margem: number,
+): [number, number] {
+  if (corte === 2) return [2 * comprimento + 2 * largura + 2 * margem, altura + largura + 2 * margem];
+  if (corte === 3) return [comprimento + 2 * largura + 2 * margem, 2 * altura + largura + 2 * margem];
+
+  return [comprimento + 2 * altura + 2 * margem, largura + 2 * altura + 2 * margem];
+}
+
+/** A base sem a tampa: a caixa ímã e a cesta ou bandeja. */
 export function basePiecesAlone(
   k1: number,
   k3: number,
   k2: number,
   params?: SheetParams | null,
+  viradasB5 = 2,
 ): SheetPiece[] {
-  const k14 = resolveSheetParams(params).base_wrap_margin_mm;
-
-  return liftOffLidPieces(k1, k3, k2, { widthMm: k1, depthMm: k2, heightMm: k3 }, params)
-    .filter((x) => x.group === "base")
-    .map((x) => (x.key === "base_side" ? { ...x, length_mm: 2 * k1 + 2 * k2 + 2 * k14 } : x));
+  return liftOffLidPieces(k1, k3, k2, { widthMm: k1, depthMm: k2, heightMm: k3 }, params, viradasB5).filter(
+    (x) => x.group === "base",
+  );
 }
 
 export function liftOffLidPieces(
@@ -169,6 +192,8 @@ export function liftOffLidPieces(
   k2: number,
   lid: { widthMm: number; depthMm: number; heightMm: number },
   params?: SheetParams | null,
+  /** Vezes que K14 entra na lateral da base: duas, menos nos documentos do colarinho e do gaveteiro. */
+  viradasB5 = 2,
 ): SheetPiece[] {
   const p = resolveSheetParams(params);
 
@@ -184,9 +209,6 @@ export function liftOffLidPieces(
   const t1 = lid.widthMm;
   const t2 = lid.depthMm;
   const k3t = lid.heightMm;
-
-  // T3, corte 1: com K13T informado o documento soma a altura da BASE (K3).
-  const alturaT3 = p.lid_lining_margin_mm > 0 ? k3 : k3t;
 
   const peca = (
     key: SheetPieceKey,
@@ -209,12 +231,13 @@ export function liftOffLidPieces(
     grupo: "base" | "lid",
     rotulo: string,
     lista: SidePart[] | null | undefined,
+    comprimentoDaCaixa: number,
     largura: number,
   ): SheetPiece[] | null => {
     if (!lista || lista.length === 0) return null;
 
     return lista.flatMap((parte, i) => {
-      const comprimento = k1 * parte.length + k2 * parte.width + k14 * parte.margin;
+      const comprimento = comprimentoDaCaixa * parte.length + k2 * parte.width + k14 * parte.margin;
       if (comprimento <= 0) return [];
 
       return [
@@ -230,34 +253,25 @@ export function liftOffLidPieces(
   };
 
   return [
-    p.base_cut === 2
-      ? peca("base_board", "structure", "Base — papelão", 2 * k1 + 2 * k2 + 2 * k15, k3 + k2 + 2 * k15)
-      : peca("base_board", "structure", "Base — papelão", k1 + 2 * k3 + 2 * k15, k2 + 2 * k3 + 2 * k15),
-    p.base_cut === 2
-      ? peca("base_lining", "lining", "Base — revestimento interno", 2 * k1 + 2 * k2 + 2 * k13, k3 + k2 + 2 * k13)
-      : peca("base_lining", "lining", "Base — revestimento interno", k1 + 2 * k3 + 2 * k13, k2 + 2 * k3 + 2 * k13),
+    peca("base_board", "structure", "Base — papelão", ...placaAberta(p.base_cut, k1, k2, k3, k15)),
+    peca("base_lining", "lining", "Base — revestimento interno", ...placaAberta(p.base_cut, k1, k2, k3, k13)),
     ...(p.base_wrap === "single"
       ? [peca("base_single", "wrap", "Base — revestimento externo único", k1 + 2 * k3 + 2 * k14, k2 + 2 * k3 + 2 * k14)]
       : [
-          ...(partes("base", "Base", params?.base_side_parts, k3 + 2 * k14) ?? [
-            peca("base_side", "wrap", "Base — revestimento externo lateral", 2 * k1 + 2 * k2 + k14, k3 + 2 * k14),
+          ...(partes("base", "Base", params?.base_side_parts, k1, k3 + 2 * k14) ?? [
+            peca("base_side", "wrap", "Base — revestimento externo lateral", 2 * k1 + 2 * k2 + viradasB5 * k14, k3 + 2 * k14),
           ]),
           peca("base_bottom", "wrap", "Base — revestimento externo do fundo", k1, k2),
         ]),
 
-    p.lid_cut === 2
-      ? peca("lid_board", "structure", "Tampa — papelão", 2 * t1 + 2 * t2 + 2 * k15, k3t + t2 + 2 * k15)
-      : peca("lid_board", "structure", "Tampa — papelão", t1 + 2 * k3t + 2 * k15, t2 + 2 * k3t + 2 * k15),
-    p.lid_cut === 2
-      ? // T3, corte 2: a largura entra SEM o acréscimo da tampa (K2).
-        peca("lid_lining", "lining", "Tampa — revestimento interno", 2 * t1 + 2 * k2 + 2 * k13t, k3t + t2 + 2 * k13t)
-      : peca("lid_lining", "lining", "Tampa — revestimento interno", t1 + 2 * alturaT3 + 2 * k13t, t2 + 2 * k3t + 2 * k13t),
+    peca("lid_board", "structure", "Tampa — papelão", ...placaAberta(p.lid_cut, t1, t2, k3t, k15)),
+    peca("lid_lining", "lining", "Tampa — revestimento interno", ...placaAberta(p.lid_cut, t1, t2, k3t, k13t)),
     ...(p.lid_wrap === "single"
       ? [peca("lid_single", "wrap", "Tampa — revestimento externo único", t1 + 2 * k3t + 2 * k16, t2 + 2 * k3t + 2 * k16)]
       : [
           // T5: a emenda da lateral usa a margem da BASE (K14).
-          // T11 a T13: K1 e K2 da BASE, sem o acréscimo da tampa.
-          ...(partes("lid", "Tampa", params?.lid_side_parts, k3t + 2 * k16) ?? [
+          // T11 a T13: só o comprimento tem o acréscimo da tampa.
+          ...(partes("lid", "Tampa", params?.lid_side_parts, t1, k3t + 2 * k16) ?? [
             peca("lid_side", "wrap", "Tampa — revestimento externo lateral", 2 * t1 + 2 * t2 + k14, k3t + 2 * k16),
           ]),
           peca("lid_top", "wrap", "Tampa — revestimento externo superior", t1, t2),

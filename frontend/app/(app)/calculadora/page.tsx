@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { cradleScene, type CradleScene } from "@/lib/cradle-layout";
+import { boxScene, type BoxScene } from "@/lib/box-scene";
 import dynamic from "next/dynamic";
 import { useShallow } from "zustand/react/shallow";
 import Link from "next/link";
@@ -71,17 +72,6 @@ export default function CalculadoraPage() {
   const dimensions = useQuoteStore(useShallow(selectDimensions));
   const material = useQuoteStore(useShallow(selectActiveMaterial));
 
-  // A cor do forro do colarinho, quando ele tem material próprio. Lida como
-  // string, e não como o material inteiro: o seletor devolve um valor estável
-  // e o visualizador só redesenha quando a cor muda de fato.
-  const corDoColarinho = useQuoteStore((s) => {
-    const linha = s.spec.components?.find((c) => c.role === "collar_wrap");
-
-    return linha
-      ? (s.materials.find((m) => m.id === linha.material_id)?.color_hex ?? null)
-      : null;
-  });
-
   // A placa de elevação aparece pelo revestimento dela, ou pelo papelão se a
   // pessoa o tirou. Sem revestimento nenhum, null: a cor da caixa.
   const corDaPlaca = useQuoteStore((s) => {
@@ -99,6 +89,11 @@ export default function CalculadoraPage() {
   // cada mudança do formulário, e a cena só deve redesenhar quando ele muda.
   const bercoEmTexto = useQuoteStore((s) => JSON.stringify(cradleScene(s.spec, s.materials)));
   const berco = useMemo(() => JSON.parse(bercoEmTexto) as CradleScene | null, [bercoEmTexto]);
+
+  // A cor de cada parte, pelo revestimento dela, e as alças da cesta.
+  const cenaEmTexto = useQuoteStore((s) => JSON.stringify(boxScene(s.spec, s.materials)));
+  const cena = useMemo(() => JSON.parse(cenaEmTexto) as BoxScene, [cenaEmTexto]);
+  const relevos = useMemo(() => ({ ...berco?.reliefs, ...cena.reliefs }), [berco, cena]);
 
   const hasResult = useQuoteStore((s) => s.preview !== null || s.confirmed !== null);
 
@@ -145,16 +140,21 @@ export default function CalculadoraPage() {
     return <BootstrapError onRetry={() => void bootstrap()} />;
   }
 
+  /*
+   * Três colunas só quando cabem. Em janela média elas espremiam o 3D numa tira
+   * de menos de cem pixels; ali o preço desce para baixo dele.
+   */
   return (
     <div
       className="
         grid h-full grid-cols-1
-        lg:min-h-0 lg:grid-cols-[380px_minmax(0,1fr)_400px]
+        lg:min-h-0 lg:grid-cols-[360px_minmax(0,1fr)] lg:grid-rows-2
+        min-[90rem]:grid-cols-[380px_minmax(0,1fr)_400px] min-[90rem]:grid-rows-1
       "
     >
       {/* ── Verificar: a peça ───────────────────────────────────────────
           Primeira no celular, central no desktop. */}
-      <section className="order-1 min-h-[320px] border-b bg-gradient-to-b from-muted/40 to-muted/10 lg:order-2 lg:min-h-0 lg:border-x lg:border-b-0">
+      <section className="order-1 h-[400px] border-b bg-gradient-to-b from-muted/40 to-muted/10 lg:order-2 lg:h-full lg:min-h-0 lg:border-l min-[90rem]:border-r min-[90rem]:border-b-0">
         {isBootstrapping ? (
           <Skeleton className="size-full rounded-none" />
         ) : modeloLivre ? (
@@ -175,17 +175,20 @@ export default function CalculadoraPage() {
             // paredes, para que a caixa oca mostre o que foi escolhido.
             thicknessMm={material?.thickness_mm}
             colorHex={material?.color_hex}
-            textureUrl={material?.texture_url}
-            materialLabel={material?.name}
-            collarColorHex={corDoColarinho}
+            colors={cena.colors}
+            reliefs={relevos}
+            handles={cena.handles}
+            textureUrl={cena.textureUrl}
+            materialLabel={cena.label ?? undefined}
             plateColorHex={corDaPlaca}
             cradle={berco}
+            comControles
           />
         )}
       </section>
 
       {/* ── Decidir: a especificação ────────────────────────────────────── */}
-      <div className="order-2 space-y-4 p-6 lg:order-1 lg:h-full lg:overflow-y-auto">
+      <div className="order-2 space-y-4 p-6 lg:order-1 lg:row-span-2 lg:h-full lg:min-h-0 lg:overflow-y-auto min-[90rem]:row-span-1">
         {demo && <AvisoDeDemonstracao />}
 
         {isBootstrapping ? (
@@ -215,7 +218,7 @@ export default function CalculadoraPage() {
       </div>
 
       {/* ── Concluir: preço e ações ─────────────────────────────────────── */}
-      <div className="order-3 space-y-6 border-t p-6 lg:h-full lg:overflow-y-auto lg:border-t-0">
+      <div className="order-3 space-y-6 border-t p-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:border-t-0 lg:border-l min-[90rem]:border-l-0">
         {isBootstrapping ? (
           <SummarySkeleton />
         ) : (

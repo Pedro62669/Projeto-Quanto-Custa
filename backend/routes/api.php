@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\Admin\CostSettingController;
 use App\Http\Controllers\Api\Admin\EquipmentController;
 use App\Http\Controllers\Api\Admin\FixedCostController;
 use App\Http\Controllers\Api\Admin\MaterialController as AdminMaterialController;
+use App\Http\Controllers\Api\Admin\SheetDefaultController;
 use App\Http\Controllers\Api\Admin\UserController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BillingWebhookController;
@@ -312,6 +313,10 @@ Route::middleware(['auth:sanctum', EnsureSubscriptionIsActive::class])->group(fu
         Route::get('cost-settings/current', [CostSettingController::class, 'current']);
         Route::get('cost-settings', [CostSettingController::class, 'index']);
         Route::post('cost-settings', [CostSettingController::class, 'store']);
+
+        // Os padrões de fabricação da empresa, um conjunto por modelo de caixa.
+        Route::put('sheet-defaults/{boxModel}', [SheetDefaultController::class, 'update']);
+        Route::delete('sheet-defaults/{boxModel}', [SheetDefaultController::class, 'destroy']);
 
         Route::apiResource('users', UserController::class);
     });

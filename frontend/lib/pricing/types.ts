@@ -359,6 +359,12 @@ export interface QuoteSpecification {
    * material duas vezes. O erro sairia plausível, que é o pior tipo.
    */
   custom_parts?: CustomPartInput[];
+
+  /** Mensagem, embalagens e outros campos, em qualquer modelo. */
+  extra_lines?: ExtraLine[] | null;
+
+  /** O material de cada linha digitada em números, derivado na store; null = sem material. */
+  extra_costs?: Record<string, ExtraCost | null>;
 }
 
 /**
@@ -478,6 +484,12 @@ export interface PricingBreakdown {
 
   /** O berço peça a peça, quando os recortes foram desenhados. */
   cradle_lines?: CradlePieceLine[];
+
+  /** Mensagem, embalagens e outros campos; 0 quando não há. */
+  extra_cost: number;
+
+  /** Cada linha digitada, com o que rendeu e o que falta. */
+  extra_lines?: ExtraLineResult[];
 }
 
 /* ── Peças cobradas por folha ─────────────────────────────────────────────── */
@@ -548,8 +560,10 @@ export interface SidePart {
 /** ⚠️ Espelha os DEFAULTS de LiftOffLidPieces, CollarBoxPieces, MagnetBoxPieces e RoundBoxPieces. O que faltar usa o padrão. */
 export interface SheetParams {
   /** 1 = cruz (padrão); 2 = laterais em tira. */
-  base_cut?: 1 | 2;
-  lid_cut?: 1 | 2;
+  base_cut?: 1 | 2 | 3;
+  lid_cut?: 1 | 2 | 3;
+  /** 1 = soma a espessura do papelão nos desenhos da ficha técnica (padrão). Não muda o preço. */
+  thickness_compensation?: 0 | 1;
   /** "split" = lateral e fundo (padrão); "single" = revestimento único. */
   base_wrap?: "split" | "single";
   lid_wrap?: "split" | "single";
@@ -558,6 +572,8 @@ export interface SheetParams {
   base_wrap_margin_mm?: number;
   lid_wrap_margin_mm?: number;
   die_cut_margin_mm?: number;
+  /** Quanto a tampa automática passa da base: tampa solta e redonda. */
+  lid_extra_mm?: number;
   /** Colarinho: bandeja com fundo (padrão), só laterais ou acetato. */
   collar_type?: "board" | "sides" | "acetate";
   collar_cut?: 1 | 2;
@@ -585,6 +601,15 @@ export interface SheetParams {
   cover_gap_mm?: number;
   /** Quanto a guarda é menor que a capa. */
   cover_guard_reduction_mm?: number;
+  /** Caixa livro: capa com tampa inferior (3 partes, padrão) ou sem (2). */
+  book_parts?: 2 | 3;
+  /** Caixa livro: quanto a tampa passa da base na largura. */
+  book_extra_width_mm?: number;
+  /** Gaveteiro: corte da caixa de fora (padrão 3) e quanto ela passa da gaveta. */
+  shell_cut?: 1 | 2 | 3;
+  shell_extra_length_mm?: number;
+  shell_extra_width_mm?: number;
+  shell_extra_height_mm?: number;
   /** Caixa redonda (padrão) ou oval: nesta a profundidade é o diâmetro menor. */
   round_shape?: "round" | "oval";
   /** Virada da lateral externa; count 2 = em dobro. */
@@ -667,3 +692,62 @@ export interface PieceStatus {
 
 export type SheetPieceLine = SheetPiece & PieceStatus;
 export type CradlePieceLine = CradlePiece & PieceStatus;
+
+/* ── Linhas digitadas ─────────────────────────────────────────────────────── */
+
+/** ⚠️ Os três tipos espelham as constantes de ExtraLines.php. */
+export type ExtraLineGroup =
+  | "base" | "lid" | "collar" | "plate" | "message" | "other" | "packaging" | "cradle";
+export type ExtraLineKind = "paper" | "print" | "lamination" | "other";
+export type ExtraModelType =
+  | "paper_base" | "board_cut_1" | "board_cut_2" | "lining_cut_1" | "lining_cut_2" | "outer_wrap";
+
+/** Um modelo pronto de "Outros campos": a medida sai da conta dele. */
+export interface ExtraModel {
+  type: ExtraModelType;
+  length_mm: number | null;
+  width_mm: number | null;
+  height_mm: number | null;
+  /** Aba, espaçamento, virada ou arremate lateral, conforme o modelo. */
+  margin_mm?: number | null;
+  /** Só no revestimento externo. */
+  top_mm?: number | null;
+  bottom_mm?: number | null;
+  times_length?: number | null;
+  times_width?: number | null;
+}
+
+export interface ExtraLine {
+  id: string;
+  group: ExtraLineGroup;
+  kind: ExtraLineKind;
+  /** Só vale em "other"; nos demais a descrição é fixa. */
+  name: string | null;
+  material_id: number | null;
+  length_mm: number | null;
+  width_mm: number | null;
+  /** Por caixa, e pode ser fração. */
+  quantity: number;
+  model?: ExtraModel | null;
+}
+
+export interface ExtraCost {
+  cost_per_m2: number | null;
+  cost_per_piece: number | null;
+  sheet_cost: number | null;
+  sheet_width_mm: number | null;
+  sheet_length_mm: number | null;
+  allow_rotation: boolean;
+}
+
+export interface ExtraLineResult extends PieceStatus {
+  id: string;
+  group: ExtraLineGroup;
+  kind: ExtraLineKind;
+  name: string;
+  length_mm: number | null;
+  width_mm: number | null;
+  quantity: number;
+  /** O que falta para a linha ser cobrada. */
+  missing: "material" | "size" | null;
+}

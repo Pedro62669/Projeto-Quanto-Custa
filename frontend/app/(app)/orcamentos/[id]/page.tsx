@@ -233,6 +233,12 @@ export default function OrcamentoPage() {
             {q.costs.hardware > 0 && (
               <Linha rotulo="Ferragem" valor={formatCurrency(q.costs.hardware, "BRL", 4)} />
             )}
+            {q.costs.cradle > 0 && (
+              <Linha rotulo="Berço" valor={formatCurrency(q.costs.cradle, "BRL", 4)} />
+            )}
+            {q.costs.extra > 0 && (
+              <Linha rotulo="Outros itens" valor={formatCurrency(q.costs.extra, "BRL", 4)} />
+            )}
             <Linha rotulo="Mão de obra" valor={formatCurrency(q.costs.labor, "BRL", 4)} />
             <Linha rotulo="Hora-máquina" valor={formatCurrency(q.costs.machine, "BRL", 4)} />
             <Linha rotulo="Energia" valor={formatCurrency(q.costs.energy, "BRL", 4)} />

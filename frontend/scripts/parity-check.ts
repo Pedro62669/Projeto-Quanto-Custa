@@ -122,7 +122,7 @@ function run(): number {
     const obtido = flatten(actual);
 
     for (const path of obtido.keys()) {
-      if (/^(sheet|cradle)_lines/.test(path) && !esperado.has(path)) {
+      if (/^(sheet|cradle|extra)_lines/.test(path) && !esperado.has(path)) {
         diffs.push(`    ${path}: só existe no TS`);
       }
     }

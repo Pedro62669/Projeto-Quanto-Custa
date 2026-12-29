@@ -121,6 +121,7 @@ export function collarBoxPieces(
     k2,
     { widthMm: k1, depthMm: k2, heightMm: lidHeight },
     params,
+    1, // Neste documento a B5 soma K14 uma vez.
   ).filter((x) => p.collar_type !== "board" || x.key !== "base_lining");
 
   const { height: c2, length: c4, width: c5 } = collar;

@@ -7,6 +7,7 @@
  */
 
 import { boxInterior, CRADLE_CLEARANCE_MM, isCylindrical } from "@/lib/pricing/engine";
+import { paperRelief, type PaperRelief } from "@/lib/paper-relief";
 import type {
   CradleLayout,
   CradleNiche,
@@ -298,8 +299,19 @@ export interface CradleScene {
   round: boolean;
   /** Papelão e papel têm uma caixinha sob cada recorte; a espuma é vazada. */
   pockets: boolean;
+  /** A cor da base, pelo papel que a forra. */
   colorHex: string | null;
-  cuts: { shape: CradleNiche["shape"]; x: number; y: number; w: number; d: number }[];
+  /** O relevo de cada papel do berço, pela cor dele. */
+  reliefs: Record<string, PaperRelief>;
+  cuts: {
+    shape: CradleNiche["shape"];
+    x: number;
+    y: number;
+    w: number;
+    d: number;
+    /** A cor da caixinha, pelo forro dela. */
+    colorHex: string | null;
+  }[];
 }
 
 /**
@@ -327,13 +339,38 @@ export function cradleScene(spec: QuoteSpecification, materials: Material[]): Cr
 
   if (cabem.length === 0) return null;
 
+  const daCaixa = spec.components?.find((c) => c.role === "wrap")?.material_id ?? null;
+  const reliefs: Record<string, PaperRelief> = {};
+
+  /**
+   * O material à vista, pela mesma regra do preço: só o berço de papelão leva
+   * forro, que sem escolha própria é o revestimento da caixa. Sem forro,
+   * aparece a peça.
+   */
+  const cor = (peca: number | null | undefined, forro: number | null | undefined) => {
+    const forrado = tipo === "board_niche" ? (forro === undefined ? daCaixa : forro) : null;
+    const id = forrado ?? (tipo === "foam" ? null : peca) ?? linha.material_id;
+    const material = materials.find((m) => m.id === id);
+    const relevo = material && paperRelief(material);
+    if (relevo) reliefs[material.color_hex] = relevo;
+
+    return material?.color_hex ?? null;
+  };
+
   return {
     widthMm: base.width,
     depthMm: base.depth,
     heightMm: base.height,
     round: base.round,
     pockets: tipo !== "foam",
-    colorHex: materials.find((m) => m.id === linha.material_id)?.color_hex ?? null,
-    cuts: cabem.map((n) => ({ shape: n.shape, x: n.x_mm, y: n.y_mm, ...cutSize(n) })),
+    colorHex: cor(layout.base_board_material_id, layout.base_lining_material_id),
+    reliefs,
+    cuts: cabem.map((n) => ({
+      shape: n.shape,
+      x: n.x_mm,
+      y: n.y_mm,
+      ...cutSize(n),
+      colorHex: cor(n.board_material_id, n.lining_material_id),
+    })),
   };
 }

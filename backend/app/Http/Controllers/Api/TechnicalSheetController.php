@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\BoxModel;
 use App\Enums\ComponentRole;
 use App\Enums\CradleType;
 use App\Http\Controllers\Controller;
@@ -11,8 +12,10 @@ use App\Models\Material;
 use App\Models\Quote;
 use App\Services\Pricing\BlankCalculator;
 use App\Services\Pricing\CollarBoxPieces;
+use App\Services\Pricing\ExtraLines;
 use App\Services\Pricing\LiftOffLidPieces;
 use App\Services\Pricing\MagnetBoxPieces;
+use App\Services\Production\BoardDrawing;
 use App\Services\Production\CutTemplateCalculator;
 use App\Services\Production\NestingCalculator;
 use Illuminate\Http\JsonResponse;
@@ -62,6 +65,8 @@ class TechnicalSheetController extends Controller
 
         if ($linhas !== []) {
             $gabarito = $this->gabaritoPorFolha($linhas, $snapshot['sheet_materials'] ?? []);
+            $gabarito['drawings'] = $this->desenhosDasPlacas($quote, $snapshot, $linhas, $thickness);
+            array_push($gabarito['notes'], ...$this->avisosDosDesenhos($gabarito['drawings'], $linhas));
 
             if ($quote->box_model->isNeck()) {
                 $gabarito['notes'][] = sprintf(
@@ -80,12 +85,15 @@ class TechnicalSheetController extends Controller
                     .'triângulos. São 4 retângulos por caixa, 8 triângulos.';
             }
 
-            if ($quote->box_model->isMagnet()) {
+            if ($quote->box_model->isMagnet() || $quote->box_model === BoxModel::RigidBook) {
                 $gabarito['notes'][] = sprintf(
                     'Coifa entre os painéis da tampa: %s mm. Ela é montada na colagem, não cortada: o '
                     .'revestimento atravessa o vão e forma a dobradiça.',
                     LiftOffLidPieces::resolve($quote->sheet_params ?? [], MagnetBoxPieces::DEFAULTS)['cover_gap_mm'],
                 );
+            }
+
+            if ($quote->box_model->isMagnet()) {
                 $gabarito['notes'][] = CutTemplateCalculator::notaDoIma($quote->box_model);
             }
         } else {
@@ -110,6 +118,7 @@ class TechnicalSheetController extends Controller
                         'width' => $quote->lid_width_mm !== null ? (float) $quote->lid_width_mm : null,
                         'depth' => $quote->lid_depth_mm !== null ? (float) $quote->lid_depth_mm : null,
                         'height' => $quote->lid_height_mm !== null ? (float) $quote->lid_height_mm : null,
+                        'extra' => LiftOffLidPieces::resolve($quote->sheet_params ?? [])['lid_extra_mm'],
                     ],
                 ),
                 collarHeightMm: $quote->collar_height_mm !== null ? (float) $quote->collar_height_mm : null,
@@ -135,6 +144,8 @@ class TechnicalSheetController extends Controller
             $pecas = $this->gabaritoPorFolha($doBerco, $materiais);
             $gabarito['cradle'] = [...$pecas['structure'], ...$pecas['wrap']];
         }
+
+        $gabarito['extras'] = $this->linhasDigitadas($snapshot);
 
         return response()->json([
             'data' => [
@@ -207,6 +218,73 @@ class TechnicalSheetController extends Controller
     }
 
     /**
+     * O papelão aberto de cada peça vincada, com a espessura do material dela.
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @param  list<array<string, mixed>>  $linhas
+     * @return list<array<string, mixed>>
+     */
+    private function desenhosDasPlacas(Quote $quote, array $snapshot, array $linhas, float $espessura): array
+    {
+        $placas = [];
+        $alturaDoColarinho = null;
+
+        foreach ($linhas as $l) {
+            if (! $l['priced'] || $l['role'] !== 'structure') {
+                continue;
+            }
+
+            $placas[$l['key']] = (float) ($snapshot['sheet_materials'][$l['key']]['thickness_mm'] ?? $espessura);
+        }
+
+        $caixa = ['width' => (float) $quote->width_mm, 'depth' => (float) $quote->depth_mm, 'height' => (float) $quote->height_mm];
+        $tampa = $this->tampaVendida($snapshot);
+
+        if (isset($placas['collar_board']) && $tampa !== null) {
+            $pescoco = $quote->box_model->isNeck()
+                ? CollarBoxPieces::neck($caixa['height'], $tampa['height'], $quote->neck_height_mm !== null ? (float) $quote->neck_height_mm : null)
+                : 0.0;
+            $alturaDoColarinho = CollarBoxPieces::height(
+                $caixa['height'], $tampa['height'] + $pescoco,
+                $quote->box_model->isNeck() || $quote->collar_height_mm === null ? null : (float) $quote->collar_height_mm,
+                $espessura,
+            );
+        }
+
+        return BoardDrawing::forBox($quote->box_model, $caixa, $tampa, $alturaDoColarinho, $placas, $quote->sheet_params ?? []);
+    }
+
+    /**
+     * O que a bancada precisa saber dos desenhos.
+     *
+     * A espessura não entra na medida da chapa, que é a do preço: na tampa e no
+     * gaveteiro do corte 2 a peça desenhada pode passar dela.
+     *
+     * @param  list<array<string, mixed>>  $desenhos
+     * @param  list<array<string, mixed>>  $linhas
+     * @return list<string>
+     */
+    private function avisosDosDesenhos(array $desenhos, array $linhas): array
+    {
+        $chaves = ['Base' => 'base_board', 'Gaveta' => 'base_board', 'Tampa' => 'lid_board', 'Gaveteiro' => 'lid_board', 'Colarinho' => 'collar_board'];
+        $placas = array_column($linhas, null, 'key');
+        $avisos = [];
+
+        foreach ($desenhos as $d) {
+            $falta = $d['width_mm'] - (float) $placas[$chaves[$d['name']]]['length_mm'];
+
+            if ($falta > 0.01) {
+                $avisos[] = sprintf(
+                    '%s: com a espessura somada, a peça do desenho tem %s mm de comprimento, %s a mais que a chapa da tabela. Corte a chapa com essa sobra.',
+                    $d['name'], number_format($d['width_mm'], 1, ',', '.'), number_format($falta, 1, ',', '.'),
+                );
+            }
+        }
+
+        return $avisos;
+    }
+
+    /**
      * As linhas do motor no formato do gabarito de corte.
      *
      * @param  list<array<string, mixed>>  $linhas
@@ -246,6 +324,46 @@ class TechnicalSheetController extends Controller
     }
 
     /**
+     * As linhas digitadas que foram cobradas, no formato do gabarito.
+     *
+     * @param  array<string, mixed>  $snapshot
+     * @return list<array<string, mixed>>
+     */
+    private function linhasDigitadas(array $snapshot): array
+    {
+        return collect($snapshot['breakdown']['extra_lines'] ?? [])
+            ->where('priced', true)
+            ->map(fn (array $l): array => [
+                'name' => $l['name'],
+                'group' => ExtraLines::GROUP_LABELS[$l['group']],
+                'kind' => $l['kind'],
+                'width_mm' => $l['width_mm'] !== null ? (float) $l['width_mm'] : null,
+                'height_mm' => $l['length_mm'] !== null ? (float) $l['length_mm'] : null,
+                'quantity' => (float) $l['quantity'],
+                'material' => $snapshot['extra_materials'][$l['id']]['name'] ?? null,
+                'material_id' => $snapshot['extra_materials'][$l['id']]['id'] ?? null,
+                'per_sheet' => $l['per_sheet'],
+                'by_area' => $l['by_area'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * A linha digitada entra no plano de corte?
+     *
+     * Só o que é cortado, e em peças inteiras. Impressão é serviço, item
+     * contado não é cortado, e fração de peça o arranjo não sabe colocar.
+     *
+     * @param  array<string, mixed>  $p
+     */
+    private function vaiParaOCorte(array $p): bool
+    {
+        return $p['kind'] !== 'print' && ($p['per_sheet'] !== null || $p['by_area'])
+            && fmod($p['quantity'], 1.0) === 0.0;
+    }
+
+    /**
      * Agrupa as peças por MATERIAL e roda o nesting em cada grupo.
      *
      * Por material e não por orçamento porque cada um tem folha própria: uma
@@ -269,9 +387,11 @@ class TechnicalSheetController extends Controller
                 ? $this->gruposPorFolha($gabarito)
                 : $this->gruposComGeometria($quote, $gabarito));
 
-        // Nos outros modelos o berço é cortado à parte da caixa.
-        if (($snapshot['breakdown']['sheet_lines'] ?? []) === [] && ($gabarito['cradle'] ?? []) !== []) {
-            array_push($grupos, ...$this->gruposPorFolha(['structure' => $gabarito['cradle'], 'wrap' => []]));
+        // Nos outros modelos o berço e as linhas digitadas são cortados à parte da caixa.
+        if (($snapshot['breakdown']['sheet_lines'] ?? []) === []) {
+            array_push($grupos, ...$this->gruposPorFolha([
+                'structure' => $gabarito['cradle'] ?? [], 'wrap' => [], 'extras' => $gabarito['extras'],
+            ]));
         }
 
         $planos = [];
@@ -315,6 +435,20 @@ class TechnicalSheetController extends Controller
             && ! array_key_exists('fold_tape', $quote->sheet_params['materials'] ?? []))) {
             $avisos[] = 'A fita dupla face das abas não tem material escolhido: não entra no plano de corte e '
                 .'não foi cobrada no preço.';
+        }
+
+        foreach ($snapshot['breakdown']['extra_lines'] ?? [] as $l) {
+            if (! $l['priced']) {
+                $avisos[] = sprintf(
+                    'O item "%s" (%s) está sem %s: não foi cobrado no preço.',
+                    $l['name'], ExtraLines::GROUP_LABELS[$l['group']],
+                    $l['missing'] === 'material' ? 'material' : 'medida',
+                );
+            } elseif ($l['kind'] !== 'print' && $l['per_sheet'] !== null && fmod((float) $l['quantity'], 1.0) !== 0.0) {
+                $avisos[] = sprintf(
+                    'O item "%s" usa uma fração de peça por caixa: está no preço, mas não no plano de corte.', $l['name'],
+                );
+            }
         }
 
         foreach ($grupos as $grupo) {
@@ -415,7 +549,7 @@ class TechnicalSheetController extends Controller
      */
     private function gruposPorFolha(array $gabarito): array
     {
-        $porMaterial = collect([...$gabarito['structure'], ...$gabarito['wrap'], ...$gabarito['collar_wrap'] ?? [], ...$gabarito['cradle'] ?? []])
+        $porMaterial = collect([...$gabarito['structure'], ...$gabarito['wrap'], ...$gabarito['collar_wrap'] ?? [], ...$gabarito['cradle'] ?? [], ...array_filter($gabarito['extras'] ?? [], $this->vaiParaOCorte(...))])
             ->whereNotNull('material_id')
             ->groupBy('material_id');
 
@@ -591,6 +725,19 @@ class TechnicalSheetController extends Controller
                     'total' => $peca['quantity'] * $quote->quantity,
                 ];
             }
+        }
+
+        foreach ($gabarito['extras'] as $peca) {
+            $linhas[] = [
+                'material_role' => 'extra',
+                'material_label' => $peca['group'],
+                'piece' => $peca['material'] !== null ? "{$peca['name']} ({$peca['material']})" : $peca['name'],
+                'size' => $peca['width_mm'] !== null
+                    ? sprintf('%.1f × %.1f mm', $peca['width_mm'], $peca['height_mm'])
+                    : 'unidade',
+                'per_unit' => $peca['quantity'],
+                'total' => $peca['quantity'] * $quote->quantity,
+            ];
         }
 
         /*

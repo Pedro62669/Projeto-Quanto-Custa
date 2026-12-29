@@ -11,6 +11,7 @@ import type {
   CradleLayout,
   CradleNiche,
   CradleType,
+  ExtraLine,
   SheetParams,
 } from "@/lib/pricing/types";
 
@@ -360,6 +361,7 @@ export interface QuoteListItem {
     cradle_columns: number | null;
     cradle_height_ratio: number | null;
     cradle_layout?: CradleLayout | null;
+    extra_lines?: ExtraLine[] | null;
     material?: { id: number; name: string; color_hex: string };
   };
 
@@ -440,11 +442,39 @@ export interface MaterialCuttingPlan {
   layouts: SheetLayout[];
 }
 
+/** O papelão aberto: contorno e cortes em linha contínua, vincos em tracejada. Em mm. */
+export interface BoardDrawing {
+  name: string;
+  cut: number;
+  width_mm: number;
+  height_mm: number;
+  /** Quanto a espessura somou; zero = não somou. */
+  thickness_mm: number;
+  outline: [number, number][];
+  cuts: [number, number][][];
+  folds: [number, number][][];
+  measures: Array<{
+    x: number;
+    y: number;
+    side: "top" | "bottom" | "left" | "right";
+    mm: number;
+    compensated: boolean;
+  }>;
+}
+
 export interface CutPiece {
   name: string;
   width_mm: number;
   height_mm: number;
   quantity: number;
+}
+
+/** Uma linha digitada: item contado por unidade não tem medida. */
+export interface ExtraCutPiece extends Omit<CutPiece, "width_mm" | "height_mm"> {
+  width_mm: number | null;
+  height_mm: number | null;
+  group: string;
+  material: string | null;
 }
 
 export interface TechnicalSheet {
@@ -472,10 +502,14 @@ export interface TechnicalSheet {
   cut_template: {
     structure: CutPiece[];
     wrap: CutPiece[];
+    /** Só nos modelos por folha com placa vincada. */
+    drawings?: BoardDrawing[];
     /** Só na caixa com colarinho: a folha do forro, que pode ser outro material. */
     collar_wrap?: CutPiece[];
     /** O berço desenhado, com o papelão e os forros dele. */
     cradle?: CutPiece[];
+    /** As linhas digitadas que foram cobradas. */
+    extras?: ExtraCutPiece[];
     notes?: string[];
     [key: string]: unknown;
   };

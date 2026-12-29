@@ -58,6 +58,22 @@ export function magnetCover(
   };
 }
 
+/**
+ * B1 a B13. O revestimento do fundo e o único (K12) só existem na capa sem tampa
+ * inferior: nas outras o fundo cola nela, e só as laterais são revestidas.
+ */
+export function magnetBasePieces(
+  k1: number,
+  k3: number,
+  k2: number,
+  temFundo: boolean,
+  params?: SheetParams | null,
+): SheetPiece[] {
+  return basePiecesAlone(k1, k3, k2, temFundo ? params : { ...params, base_wrap: "split" }).filter(
+    (x) => temFundo || x.key !== "base_bottom",
+  );
+}
+
 export function magnetBoxPieces(
   k1: number,
   k3: number,
@@ -85,22 +101,11 @@ export function magnetBoxPieces(
     quantity: 1,
   });
 
-  // K12 só existe na tampa de 3 partes: nas outras o fundo cola na tampa
-  // inferior, e só as laterais são revestidas.
-  const temFundo = p.cover_parts === 3;
-
-  const base = basePiecesAlone(
-    k1,
-    k3,
-    k2,
-    temFundo ? params : { ...params, base_wrap: "split" },
-  ).filter((x) => temFundo || x.key !== "base_bottom");
-
   // Cada parte além da primeira traz mais uma coifa.
   const aberta = c.closure + c.top + c.spine + c.bottom + c.front + k10 * (p.cover_parts - 1);
 
   return [
-    ...base,
+    ...magnetBasePieces(k1, k3, k2, p.cover_parts === 3, params),
     peca("cover_closure_board", "structure", "fecho superior", c.length, c.closure),
     peca("cover_top_board", "structure", "tampa superior", c.length, c.top),
     peca("cover_spine_board", "structure", "lombada", c.length, c.spine),

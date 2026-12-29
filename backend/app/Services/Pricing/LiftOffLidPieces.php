@@ -13,8 +13,9 @@ namespace App\Services\Pricing;
  * mm, `length_mm` é a coluna COMPRIMENTO e `width_mm` a coluna LARGURA.
  *
  * ⚠️  As fórmulas seguem o documento AO PÉ DA LETRA, por decisão do dono do
- * produto, inclusive onde a tampa usa uma medida da base (T3 e T5, marcadas
- * abaixo). Não "consertar" sem combinar com ele.
+ * produto, inclusive onde a tampa usa uma medida da base (T5 e T11 a T13, marcadas
+ * abaixo). Não "consertar" sem combinar com ele. A T3 foi corrigida a pedido
+ * dele: o documento usava a altura da base e esquecia K7 na largura.
  *
  * ⚠️  Espelha frontend/lib/pricing/lift-off-lid.ts.
  */
@@ -22,7 +23,8 @@ final class LiftOffLidPieces
 {
     /** Os valores que o documento manda usar quando a pessoa não informa. */
     public const DEFAULTS = [
-        // Corte 1 (cruz, o padrão) ou 2 (laterais em tira).
+        // Corte 1 (cruz, o padrão), 2 (laterais em tira) ou 3 (três paredes e o
+        // fundo em volta de uma parede de K1).
         'base_cut' => 1,
         'lid_cut' => 1,
         // K12 e K12T: 'split' = lateral e fundo; 'single' = revestimento único.
@@ -36,6 +38,12 @@ final class LiftOffLidPieces
         'lid_wrap_margin_mm' => 15.0,
         // K15: folga da placa para corte e vinco.
         'die_cut_margin_mm' => 0.0,
+        // K7: quanto a tampa passa da base, também na redonda. Só vale para a
+        // medida automática: quem digita a tampa manda nela.
+        'lid_extra_mm' => 5.0,
+        // E1: soma a espessura nos desenhos da ficha técnica (1) ou não (0). Não
+        // entra em fórmula nenhuma daqui: ver BoardDrawing.
+        'thickness_compensation' => 1,
     ];
 
     /** As linhas da base, que a caixa ímã e a cesta também têm. */
@@ -60,9 +68,11 @@ final class LiftOffLidPieces
     /**
      * @param  array{width: float, depth: float, height: float}  $lid
      * @param  array<string, mixed>  $params  Ver DEFAULTS; o que faltar usa o padrão.
+     * @param  int  $viradasB5  Quantas vezes a margem K14 entra na lateral da base:
+     *                          duas, menos nos documentos do colarinho e do gaveteiro.
      * @return list<array{key: string, group: string, role: string, name: string, length_mm: float, width_mm: float, quantity: int}>
      */
-    public static function pieces(float $k1, float $k3, float $k2, array $lid, array $params = []): array
+    public static function pieces(float $k1, float $k3, float $k2, array $lid, array $params = [], int $viradasB5 = 2): array
     {
         $p = self::resolve($params);
 
@@ -79,39 +89,27 @@ final class LiftOffLidPieces
         $t2 = $lid['depth'];
         $k3t = $lid['height'];
 
-        // T3, corte 1: com K13T informado o documento soma a altura da BASE (K3).
-        $alturaT3 = $p['lid_lining_margin_mm'] > 0 ? $k3 : $k3t;
-
         return [
             // ── Grupo 1: base ────────────────────────────────────────────────
-            $p['base_cut'] === 2
-                ? self::piece('base_board', 'base', 'structure', 'Base — papelão', 2 * $k1 + 2 * $k2 + 2 * $k15, $k3 + $k2 + 2 * $k15)
-                : self::piece('base_board', 'base', 'structure', 'Base — papelão', $k1 + 2 * $k3 + 2 * $k15, $k2 + 2 * $k3 + 2 * $k15),
-            $p['base_cut'] === 2
-                ? self::piece('base_lining', 'base', 'lining', 'Base — revestimento interno', 2 * $k1 + 2 * $k2 + 2 * $k13, $k3 + $k2 + 2 * $k13)
-                : self::piece('base_lining', 'base', 'lining', 'Base — revestimento interno', $k1 + 2 * $k3 + 2 * $k13, $k2 + 2 * $k3 + 2 * $k13),
+            self::piece('base_board', 'base', 'structure', 'Base — papelão', ...self::cut($p['base_cut'], $k1, $k2, $k3, $k15)),
+            self::piece('base_lining', 'base', 'lining', 'Base — revestimento interno', ...self::cut($p['base_cut'], $k1, $k2, $k3, $k13)),
             ...($p['base_wrap'] === 'single'
                 ? [self::piece('base_single', 'base', 'wrap', 'Base — revestimento externo único', $k1 + 2 * $k3 + 2 * $k14, $k2 + 2 * $k3 + 2 * $k14)]
                 : [
                     ...(self::sideParts('base', 'Base', $params['base_side_parts'] ?? [], $k1, $k2, $k14, $k3 + 2 * $k14)
-                        ?? [self::piece('base_side', 'base', 'wrap', 'Base — revestimento externo lateral', 2 * $k1 + 2 * $k2 + $k14, $k3 + 2 * $k14)]),
+                        ?? [self::piece('base_side', 'base', 'wrap', 'Base — revestimento externo lateral', 2 * $k1 + 2 * $k2 + $viradasB5 * $k14, $k3 + 2 * $k14)]),
                     self::piece('base_bottom', 'base', 'wrap', 'Base — revestimento externo do fundo', $k1, $k2),
                 ]),
 
             // ── Grupo 2: tampa ───────────────────────────────────────────────
-            $p['lid_cut'] === 2
-                ? self::piece('lid_board', 'lid', 'structure', 'Tampa — papelão', 2 * $t1 + 2 * $t2 + 2 * $k15, $k3t + $t2 + 2 * $k15)
-                : self::piece('lid_board', 'lid', 'structure', 'Tampa — papelão', $t1 + 2 * $k3t + 2 * $k15, $t2 + 2 * $k3t + 2 * $k15),
-            $p['lid_cut'] === 2
-                // T3, corte 2: a largura entra SEM o acréscimo da tampa (K2).
-                ? self::piece('lid_lining', 'lid', 'lining', 'Tampa — revestimento interno', 2 * $t1 + 2 * $k2 + 2 * $k13t, $k3t + $t2 + 2 * $k13t)
-                : self::piece('lid_lining', 'lid', 'lining', 'Tampa — revestimento interno', $t1 + 2 * $alturaT3 + 2 * $k13t, $t2 + 2 * $k3t + 2 * $k13t),
+            self::piece('lid_board', 'lid', 'structure', 'Tampa — papelão', ...self::cut($p['lid_cut'], $t1, $t2, $k3t, $k15)),
+            self::piece('lid_lining', 'lid', 'lining', 'Tampa — revestimento interno', ...self::cut($p['lid_cut'], $t1, $t2, $k3t, $k13t)),
             ...($p['lid_wrap'] === 'single'
                 ? [self::piece('lid_single', 'lid', 'wrap', 'Tampa — revestimento externo único', $t1 + 2 * $k3t + 2 * $k16, $t2 + 2 * $k3t + 2 * $k16)]
                 : [
                     // T5: a emenda da lateral usa a margem da BASE (K14).
-                    // T11 a T13: K1 e K2 da BASE, sem o acréscimo da tampa.
-                    ...(self::sideParts('lid', 'Tampa', $params['lid_side_parts'] ?? [], $k1, $k2, $k14, $k3t + 2 * $k16)
+                    // T11 a T13: só o comprimento tem o acréscimo da tampa.
+                    ...(self::sideParts('lid', 'Tampa', $params['lid_side_parts'] ?? [], $t1, $k2, $k14, $k3t + 2 * $k16)
                         ?? [self::piece('lid_side', 'lid', 'wrap', 'Tampa — revestimento externo lateral', 2 * $t1 + 2 * $t2 + $k14, $k3t + 2 * $k16)]),
                     self::piece('lid_top', 'lid', 'wrap', 'Tampa — revestimento externo superior', $t1, $t2),
                 ]),
@@ -120,30 +118,32 @@ final class LiftOffLidPieces
 
     /**
      * A base sem a tampa: a caixa ímã e a cesta ou bandeja (documentos 3.8.1.2 e
-     * 3.8.1.10). As fórmulas são as mesmas, menos B5, em que a margem K14 entra
-     * duas vezes, e não uma como na tampa solta.
+     * 3.8.1.10). As fórmulas são as mesmas.
      *
      * @param  array<string, mixed>  $params
      * @return list<array<string, mixed>>
      */
-    public static function baseAlone(float $k1, float $k3, float $k2, array $params = []): array
+    public static function baseAlone(float $k1, float $k3, float $k2, array $params = [], int $viradasB5 = 2): array
     {
-        $k14 = self::resolve($params)['base_wrap_margin_mm'];
-        $saida = [];
+        return array_values(array_filter(
+            self::pieces($k1, $k3, $k2, ['width' => $k1, 'depth' => $k2, 'height' => $k3], $params, $viradasB5),
+            fn (array $x): bool => $x['group'] === 'base',
+        ));
+    }
 
-        foreach (self::pieces($k1, $k3, $k2, ['width' => $k1, 'depth' => $k2, 'height' => $k3], $params) as $x) {
-            if ($x['group'] !== 'base') {
-                continue;
-            }
-
-            if ($x['key'] === 'base_side') {
-                $x['length_mm'] = 2 * $k1 + 2 * $k2 + 2 * $k14;
-            }
-
-            $saida[] = $x;
-        }
-
-        return $saida;
+    /**
+     * A placa aberta em cada tipo de corte, com a margem dos dois lados
+     * (B1 a B4, T1, T2 e T4). ⚠️ Espelha placaAberta() no TS.
+     *
+     * @return array{float, float}
+     */
+    public static function cut(int $corte, float $comprimento, float $largura, float $altura, float $margem): array
+    {
+        return match ($corte) {
+            2 => [2 * $comprimento + 2 * $largura + 2 * $margem, $altura + $largura + 2 * $margem],
+            3 => [$comprimento + 2 * $largura + 2 * $margem, 2 * $altura + $largura + 2 * $margem],
+            default => [$comprimento + 2 * $altura + 2 * $margem, $largura + 2 * $altura + 2 * $margem],
+        };
     }
 
     /**
@@ -153,7 +153,7 @@ final class LiftOffLidPieces
      * @param  list<array{length: int, width: int, margin: int}>  $parts
      * @return list<array<string, mixed>>|null
      */
-    private static function sideParts(string $group, string $label, array $parts, float $k1, float $k2, float $k14, float $width): ?array
+    public static function sideParts(string $group, string $label, array $parts, float $k1, float $k2, float $k14, float $width): ?array
     {
         if ($parts === []) {
             return null;

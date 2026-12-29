@@ -7,8 +7,11 @@ namespace App\Http\Requests;
 use App\Enums\BoxModel;
 use App\Enums\ComponentRole;
 use App\Enums\CradleType;
+use App\Services\Pricing\BookBoxPieces;
 use App\Services\Pricing\CollarBoxPieces;
+use App\Services\Pricing\DrawerBoxPieces;
 use App\Services\Pricing\ElevationPlatePieces;
+use App\Services\Pricing\ExtraLines;
 use App\Services\Pricing\FoldableBoxPieces;
 use App\Services\Pricing\LiftOffLidPieces;
 use App\Services\Pricing\MagnetBoxPieces;
@@ -79,64 +82,25 @@ class SimulateQuoteRequest extends FormRequest
             'sheet_params' => ['nullable', 'array:materials,base_side_parts,lid_side_parts,'.implode(',', [
                 ...array_keys(LiftOffLidPieces::DEFAULTS), ...array_keys(CollarBoxPieces::DEFAULTS), ...CollarBoxPieces::OPTIONAL,
                 ...array_keys(MagnetBoxPieces::DEFAULTS), ...MagnetBoxPieces::OPTIONAL,
+                ...array_keys(BookBoxPieces::DEFAULTS), ...array_keys(DrawerBoxPieces::DEFAULTS),
                 ...array_keys(RoundBoxPieces::DEFAULTS),
                 ...array_keys(FoldableBoxPieces::DEFAULTS), ...FoldableBoxPieces::OPTIONAL,
                 ...ElevationPlatePieces::PARAMS,
             ])],
-            'sheet_params.base_cut' => ['nullable', 'integer', 'in:1,2'],
-            'sheet_params.lid_cut' => ['nullable', 'integer', 'in:1,2'],
-            'sheet_params.base_wrap' => ['nullable', 'in:split,single'],
-            'sheet_params.lid_wrap' => ['nullable', 'in:split,single'],
-            'sheet_params.base_lining_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.lid_lining_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.base_wrap_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.lid_wrap_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.die_cut_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            // Colarinho: tipo, corte, revestimento, redução (C3), medidas (C4 e
-            // C5) e margem (C6). Se ele não couber, quem recusa é o motor.
-            'sheet_params.collar_type' => ['nullable', 'in:board,sides,acetate'],
-            'sheet_params.collar_cut' => ['nullable', 'integer', 'in:1,2'],
-            'sheet_params.collar_wrap' => ['nullable', 'in:single,split'],
-            'sheet_params.collar_reduction_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
+            ...self::sheetHabitRules('sheet_params'),
+
+            // As medidas DESTA caixa: colarinho (C4 e C5), fechos (KF1 e KF2) e
+            // lombada (KL1) do ímã, formato da redonda (K0), e os fechos (K4 e K5)
+            // e a aba (K13) da dobrável, em que fecho inferior zero = não tem.
             'sheet_params.collar_length_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
             'sheet_params.collar_width_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
-            'sheet_params.collar_wrap_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-
-            // Capa da caixa ímã: partes, fechos (KF1 e KF2), lombada (KL1),
-            // acréscimos (K7 e K8), virada (K9), coifa (K10) e guarda (K11).
-            'sheet_params.cover_parts' => ['nullable', 'integer', 'in:3,4,5'],
             'sheet_params.cover_closure_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
             'sheet_params.cover_front_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
             'sheet_params.cover_spine_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
-            'sheet_params.cover_extra_length_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.cover_extra_top_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.cover_extra_bottom_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.cover_wrap_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.cover_gap_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.cover_guard_reduction_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-
-            // Redonda ou oval: formato (K0), virada em dobro (K10 e K13) e margens.
             'sheet_params.round_shape' => ['nullable', 'in:round,oval'],
-            'sheet_params.round_lid_fold_count' => ['nullable', 'integer', 'in:1,2'],
-            'sheet_params.round_base_fold_count' => ['nullable', 'integer', 'in:1,2'],
-            'sheet_params.round_lid_fold_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.round_base_fold_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.round_lid_disc_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.round_base_disc_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.round_disc_cut_margin_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.round_board_overlap_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            'sheet_params.round_wrap_overlap_mm' => ['nullable', 'numeric', 'min:0', 'max:200'],
-            // K20: o documento não aceita mais de 1 cm.
-            'sheet_params.round_collar_thickness_mm' => ['nullable', 'numeric', 'min:0', 'max:10'],
-
-            // Dobrável: estrutura das laterais (K0), fechos (K4 e K5), aba (K13) e
-            // as demais medidas (K7 a K12, K14 e K15). Fecho inferior zero = não tem.
-            'sheet_params.fold_side' => ['nullable', 'in:board,paper'],
             'sheet_params.fold_closure_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
             'sheet_params.fold_front_mm' => ['nullable', 'numeric', 'min:0', 'max:3000'],
             'sheet_params.fold_flap_mm' => ['nullable', 'numeric', 'min:1', 'max:3000'],
-            ...collect(array_keys(FoldableBoxPieces::DEFAULTS))->reject(fn (string $c): bool => $c === 'fold_side')
-                ->mapWithKeys(fn (string $c): array => ["sheet_params.{$c}" => ['nullable', 'numeric', 'min:0', 'max:200']])->all(),
 
             // Placa de elevação: medidas (K4 e K5), ou redução (K6), e virada.
             'sheet_params.plate_length_mm' => ['nullable', 'numeric', 'min:0', 'max:3000'],
@@ -202,6 +166,37 @@ class SimulateQuoteRequest extends FormRequest
                 'cradle_layout',
                 ['nullable', 'integer', Rule::exists('materials', 'id')->where('is_active', true)],
             ),
+
+            /*
+             * As linhas digitadas da ficha. Material e medida podem faltar: a
+             * linha fica sem cobrança e a tela diz o que falta, em vez de o
+             * orçamento travar no meio da digitação.
+             */
+            'extra_lines' => ['nullable', 'list', 'max:60'],
+            'extra_lines.*' => ['array:id,group,kind,name,material_id,length_mm,width_mm,quantity,model'],
+            'extra_lines.*.id' => ['required', 'string', 'max:40', 'distinct'],
+            'extra_lines.*.group' => ['required', Rule::in(ExtraLines::GROUPS)],
+            'extra_lines.*.kind' => ['required', Rule::in(ExtraLines::KINDS)],
+            'extra_lines.*.name' => ['nullable', 'string', 'max:120'],
+            'extra_lines.*.material_id' => [
+                'nullable', 'integer',
+                Rule::exists('materials', 'id')->where('is_active', true),
+            ],
+            'extra_lines.*.length_mm' => ['nullable', 'numeric', 'min:0', 'max:5000'],
+            'extra_lines.*.width_mm' => ['nullable', 'numeric', 'min:0', 'max:5000'],
+            // Por caixa. Fração porque uma caixa de envio leva várias.
+            'extra_lines.*.quantity' => ['required', 'numeric', 'min:0.01', 'max:10000'],
+            'extra_lines.*.model' => ['nullable', 'array:type,length_mm,width_mm,height_mm,margin_mm,top_mm,bottom_mm,times_length,times_width'],
+            'extra_lines.*.model.type' => ['required_with:extra_lines.*.model', Rule::in(ExtraLines::MODELS)],
+            ...array_fill_keys([
+                'extra_lines.*.model.length_mm', 'extra_lines.*.model.width_mm', 'extra_lines.*.model.height_mm',
+            ], ['nullable', 'numeric', 'min:0', 'max:3000']),
+            ...array_fill_keys([
+                'extra_lines.*.model.margin_mm', 'extra_lines.*.model.top_mm', 'extra_lines.*.model.bottom_mm',
+            ], ['nullable', 'numeric', 'min:0', 'max:200']),
+            ...array_fill_keys([
+                'extra_lines.*.model.times_length', 'extra_lines.*.model.times_width',
+            ], ['nullable', 'integer', 'in:0,1,2']),
 
             /*
              * Peças medidas à mão — modelo livre.
@@ -283,6 +278,74 @@ class SimulateQuoteRequest extends FormRequest
         ];
     }
 
+    /**
+     * As escolhas de fabricação: cortes, revestimentos, viradas e folgas.
+     *
+     * Separadas das medidas da caixa porque a empresa pode guardá-las como padrão
+     * de cada modelo. Ver SheetDefaultController.
+     *
+     * @return array<string, mixed>
+     */
+    public static function sheetHabitRules(string $campo): array
+    {
+        return [
+            "{$campo}.base_cut" => ['nullable', 'integer', 'in:1,2,3'],
+            "{$campo}.thickness_compensation" => ['nullable', 'integer', 'in:0,1'],
+            "{$campo}.lid_cut" => ['nullable', 'integer', 'in:1,2,3'],
+            "{$campo}.base_wrap" => ['nullable', 'in:split,single'],
+            "{$campo}.lid_wrap" => ['nullable', 'in:split,single'],
+            "{$campo}.base_lining_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.lid_lining_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.base_wrap_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.lid_wrap_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.lid_extra_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.die_cut_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            // Colarinho: tipo, corte, revestimento, redução (C3) e margem (C6).
+            "{$campo}.collar_type" => ['nullable', 'in:board,sides,acetate'],
+            "{$campo}.collar_cut" => ['nullable', 'integer', 'in:1,2'],
+            "{$campo}.collar_wrap" => ['nullable', 'in:single,split'],
+            "{$campo}.collar_reduction_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.collar_wrap_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+
+            // Capa da caixa ímã: partes, acréscimos (K7 e K8), virada (K9), coifa (K10) e guarda (K11).
+            "{$campo}.cover_parts" => ['nullable', 'integer', 'in:3,4,5'],
+            "{$campo}.cover_extra_length_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.cover_extra_top_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.cover_extra_bottom_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.cover_wrap_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.cover_gap_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.cover_guard_reduction_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+
+            // Caixa livro: partes da capa (K0) e acréscimo na largura (K8).
+            "{$campo}.book_parts" => ['nullable', 'integer', 'in:2,3'],
+            "{$campo}.book_extra_width_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+
+            // Gaveteiro: corte e quanto ele passa da gaveta (K7C, K7L e K7A).
+            "{$campo}.shell_cut" => ['nullable', 'integer', 'in:1,2,3'],
+            "{$campo}.shell_extra_length_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.shell_extra_width_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.shell_extra_height_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+
+            // Redonda ou oval: virada em dobro (K10 e K13) e margens.
+            "{$campo}.round_lid_fold_count" => ['nullable', 'integer', 'in:1,2'],
+            "{$campo}.round_base_fold_count" => ['nullable', 'integer', 'in:1,2'],
+            "{$campo}.round_lid_fold_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.round_base_fold_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.round_lid_disc_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.round_base_disc_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.round_disc_cut_margin_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.round_board_overlap_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            "{$campo}.round_wrap_overlap_mm" => ['nullable', 'numeric', 'min:0', 'max:200'],
+            // K20: o documento não aceita mais de 1 cm.
+            "{$campo}.round_collar_thickness_mm" => ['nullable', 'numeric', 'min:0', 'max:10'],
+
+            // Dobrável: estrutura das laterais (K0) e as medidas K7 a K12, K14 e K15.
+            "{$campo}.fold_side" => ['nullable', 'in:board,paper'],
+            ...collect(array_keys(FoldableBoxPieces::DEFAULTS))->reject(fn (string $c): bool => $c === 'fold_side')
+                ->mapWithKeys(fn (string $c): array => ["{$campo}.{$c}" => ['nullable', 'numeric', 'min:0', 'max:200']])->all(),
+        ];
+    }
+
     /** @return array<string, string> */
     public function messages(): array
     {
@@ -290,6 +353,7 @@ class SimulateQuoteRequest extends FormRequest
             'material_id.exists' => 'A matéria-prima selecionada não existe ou está inativa.',
             'components.*.material_id.exists' => 'Um dos materiais da lista não existe ou está inativo.',
             'components.*.role.enum' => 'O papel do material deve ser estrutura, revestimento, revestimento do colarinho, ferragem ou berço.',
+            'extra_lines.*.material_id.exists' => 'Um dos itens digitados aponta para um material que não existe ou está inativo.',
             'custom_parts.required' => 'O modelo livre precisa de ao menos uma peça. '
                 .'Informe as chapas e folhas que serão cortadas, com medida e quantidade.',
             'custom_parts.*.material_id.exists' => 'Uma das peças aponta para um material que não existe ou está inativo.',

@@ -11,10 +11,12 @@ import {
   isCylindrical,
   usesSheetPieces,
 } from "@/lib/pricing/engine";
-import { SHEET_PIECE_KEYS, WITHOUT_DEFAULT_MATERIAL } from "@/lib/pricing/lift-off-lid";
+import { pieceMaterialId } from "@/lib/box-scene";
+import { SHEET_PIECE_KEYS } from "@/lib/pricing/lift-off-lid";
 import { arrangeNiches, cradleBase } from "@/lib/cradle-layout";
 import { cradleMaterialSlots, hasCradlePieces } from "@/lib/pricing/cradle-pieces";
 import { isOval } from "@/lib/pricing/round-box";
+import { switchDefaults, type SheetDefaults } from "@/lib/pricing/sheet-defaults";
 import type {
   BoxModel,
   ComponentInput,
@@ -22,10 +24,12 @@ import type {
   CostSettings,
   CradleLayout,
   CustomPartInput,
+  ExtraCost,
   Material,
   PieceCost,
   PricingBreakdown,
   QuoteSpecification,
+  SheetParams,
 } from "@/lib/pricing/types";
 
 /**
@@ -186,6 +190,7 @@ function novaPeca(
  * tecla de consertar.
  */
 function specEstaCompleta(spec: QuoteSpecification): boolean {
+  if ((spec.extra_lines ?? []).some((l) => l.quantity < 0.01)) return false;
   if (!isFree(spec.box_model)) return true;
 
   const parts = spec.custom_parts ?? [];
@@ -228,7 +233,7 @@ function paraOMotor(
   spec: QuoteSpecification,
 ): Pick<
   QuoteSpecification,
-  "wrap_cost_per_m2" | "collar_wrap_cost_per_m2" | "hardware" | "cradle" | "piece_costs"
+  "wrap_cost_per_m2" | "collar_wrap_cost_per_m2" | "hardware" | "cradle" | "piece_costs" | "extra_costs"
 > {
   const acha = (id: number) => materiais.find((m) => m.id === id);
 
@@ -238,12 +243,9 @@ function paraOMotor(
   const cradleMaterial = cradle ? acha(cradle.material_id) : undefined;
 
   return {
-    piece_costs: custoDasPecas(
-      spec,
-      wrap?.material_id ?? null,
-      collarWrap?.material_id ?? null,
-      acha,
-    ),
+    extra_costs: custoDasDigitadas(spec, acha),
+
+    piece_costs: custoDasPecas(spec, acha),
 
     wrap_cost_per_m2: wrap ? (acha(wrap.material_id)?.cost_per_m2 ?? null) : null,
 
@@ -302,6 +304,43 @@ function paraOMotor(
   };
 }
 
+/**
+ * O material de cada linha digitada.
+ *
+ * ⚠️ Espelha QuoteController::resolveExtraMaterials(): o item comprado por peça
+ * que tem medida no cadastro é a própria folha.
+ */
+function custoDasDigitadas(
+  spec: QuoteSpecification,
+  acha: (id: number) => Material | undefined,
+): Record<string, ExtraCost | null> {
+  return Object.fromEntries(
+    (spec.extra_lines ?? []).map((l) => {
+      const m = l.material_id === null ? undefined : acha(l.material_id);
+      const porPeca = m?.cost_per_piece ?? null;
+
+      if (!m || (m.cost_per_m2 === null && porPeca === null)) return [l.id, null];
+
+      const folha = custoDaFolha(m, m.cost_per_m2 ?? 0);
+
+      return [
+        l.id,
+        {
+          ...folha,
+          cost_per_m2: m.cost_per_m2,
+          cost_per_piece: porPeca,
+          sheet_cost: porPeca !== null && m.sheet_width_mm && m.sheet_length_mm ? porPeca : folha.sheet_cost,
+        },
+      ];
+    }),
+  );
+}
+
+/** O que serve a uma linha digitada: tudo, menos o que se compra em bloco. */
+export function materiaisParaDigitada(materials: Material[]): Material[] {
+  return materials.filter((m) => m.cost_per_m2 !== null || m.cost_per_piece !== null);
+}
+
 function custoDaFolha(material: Material, porM2: number): PieceCost {
   return {
     cost_per_m2: porM2,
@@ -348,25 +387,14 @@ function custoDoBerco(
  */
 function custoDasPecas(
   spec: QuoteSpecification,
-  revestimentoId: number | null,
-  forroId: number | null,
   acha: (id: number) => Material | undefined,
 ): QuoteSpecification["piece_costs"] {
   if (!usesSheetPieces(spec.box_model)) return undefined;
 
-  const escolhidos = spec.sheet_params?.materials ?? {};
   const saida: NonNullable<QuoteSpecification["piece_costs"]> = {};
 
   for (const chave of SHEET_PIECE_KEYS) {
-    const padrao = chave.endsWith("_board")
-      ? spec.material_id
-      : WITHOUT_DEFAULT_MATERIAL.includes(chave)
-        ? null
-        : chave.startsWith("collar_")
-          ? (forroId ?? revestimentoId)
-          : revestimentoId;
-    const escolhido = escolhidos[chave];
-    const id = escolhido === undefined ? padrao : escolhido;
+    const id = pieceMaterialId(spec, chave);
     const material = id === null ? undefined : acha(id);
 
     if (id === null) {
@@ -412,6 +440,9 @@ interface QuoteState {
    * envelhece a cada modelo novo.
    */
   boxModels: Array<{ value: BoxModel; label: string }>;
+
+  /** Os padrões de fabricação da empresa. Entram ao escolher o modelo. */
+  sheetDefaults: SheetDefaults;
 
   isBootstrapping: boolean;
 
@@ -469,6 +500,9 @@ interface QuoteState {
    */
   selectBoxModel: (model: BoxModel) => void;
 
+  /** Depois de gravado no servidor. Sem `params`, o modelo fica sem padrão. */
+  setSheetDefault: (model: BoxModel, params: SheetParams | undefined) => void;
+
   // ── Lista de materiais: revestimento, ferragem, berço ───────────────────
   addComponent: (
     role: ComponentInput["role"],
@@ -501,6 +535,7 @@ export const useQuoteStore = create<QuoteState>()(
     settings: null,
     currency: "BRL",
     boxModels: [],
+    sheetDefaults: {},
     isBootstrapping: true,
     demoMode: false,
 
@@ -574,6 +609,8 @@ export const useQuoteStore = create<QuoteState>()(
             value: m.value as BoxModel,
             label: m.label,
           })),
+
+          sheetDefaults: parameters.sheet_defaults,
 
           isBootstrapping: false,
           spec: primeiraCarga
@@ -678,7 +715,7 @@ export const useQuoteStore = create<QuoteState>()(
      * o que digitou.
      */
     selectBoxModel(model) {
-      const { materials, spec } = get();
+      const { materials, spec, sheetDefaults } = get();
 
       const precisaSemear = isFree(model) && (spec.custom_parts ?? []).length === 0;
       const primeira = precisaSemear ? novaPeca(materials, "structure", 1) : null;
@@ -706,12 +743,22 @@ export const useQuoteStore = create<QuoteState>()(
       get().updateSpec({
         box_model: model,
         components: compativeis,
+        sheet_params: switchDefaults(
+          spec.sheet_params,
+          sheetDefaults[spec.box_model],
+          sheetDefaults[model],
+        ),
         // Um diâmetro só: a profundidade do modelo anterior sairia no PDF.
         ...(isCylindrical(model) && !isOval(model, spec.sheet_params)
           ? { depth_mm: spec.width_mm }
           : {}),
         ...(primeira ? { custom_parts: [primeira] } : {}),
       });
+    },
+
+    setSheetDefault(model, params) {
+      // `undefined` é o modelo sem padrão, como a chave ausente.
+      set({ sheetDefaults: { ...get().sheetDefaults, [model]: params } });
     },
 
     /**

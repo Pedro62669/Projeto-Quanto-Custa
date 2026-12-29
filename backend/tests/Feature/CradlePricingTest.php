@@ -7,10 +7,13 @@ namespace Tests\Feature;
 use App\Enums\CradleType;
 use App\Enums\MaterialType;
 use App\Enums\MaterialUnit;
+use App\Enums\TransactionCategory;
 use App\Enums\UserRole;
 use App\Models\CostSetting;
 use App\Models\Material;
+use App\Models\Quote;
 use App\Models\Tenant;
+use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
@@ -330,5 +333,32 @@ class CradlePricingTest extends TestCase
         foreach (CradleType::cases() as $tipo) {
             $this->assertGreaterThan(0, $tipo->extraProductionMinutes(), $tipo->value);
         }
+    }
+
+    /* ── O painel financeiro ───────────────────────────────────────────── */
+
+    #[Test]
+    public function o_berco_entra_no_custo_variavel_da_venda(): void
+    {
+        $custos = fn (array $extra): array => $this->actingAs($this->usuario)
+            ->postJson('/api/quotes', $this->spec(['client_name' => 'Ana', ...$extra]))
+            ->assertCreated()->json('data');
+
+        $variavel = function (array $orcamento): float {
+            $venda = new Transaction(['category' => TransactionCategory::QuoteSale]);
+            $venda->setRelation('quote', Quote::findOrFail($orcamento['id']));
+
+            return $venda->variableCost();
+        };
+
+        $sem = $custos([]);
+        $com = $custos([
+            'cradle_type' => 'foam',
+            'components' => [['material_id' => $this->espuma->id, 'role' => 'cradle']],
+        ]);
+
+        // Sem somar o berço, as duas vendas teriam o mesmo custo de insumos.
+        $this->assertGreaterThan(0, $com['costs']['cradle']);
+        $this->assertEqualsWithDelta($com['costs']['cradle'] * 100, $variavel($com) - $variavel($sem), 0.02);
     }
 }

@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table";
 import { EmptyState, ErrorState, LoadingRows } from "@/components/data/states";
 import type { Page } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 /**
  * Uma coluna da tabela.
@@ -28,6 +29,13 @@ export interface Column<T> {
   className?: string;
 }
 
+const TITULO_NO_CELULAR =
+  "max-sm:block max-sm:w-full max-sm:max-w-none max-sm:p-0 max-sm:pb-1 max-sm:text-left max-sm:whitespace-normal first:max-sm:pl-0";
+
+/** Nome da coluna à esquerda e valor à direita. Célula sem nada dentro some. */
+const LINHA_NO_CELULAR =
+  "max-sm:flex max-sm:w-full max-sm:max-w-none max-sm:items-center max-sm:justify-between max-sm:gap-3 max-sm:p-0 max-sm:py-1 max-sm:text-right max-sm:whitespace-normal last:max-sm:pr-0 max-sm:empty:hidden max-sm:before:shrink-0 max-sm:before:text-xs max-sm:before:text-muted-foreground max-sm:before:content-[attr(data-label)]";
+
 /**
  * Tabela padrão de listagem.
  *
@@ -35,6 +43,10 @@ export interface Column<T> {
  * tela de cadastro seja só a definição das colunas e do formulário. É a peça
  * que evita dez implementações ligeiramente diferentes da mesma listagem — e,
  * com elas, dez comportamentos diferentes quando a rede falha.
+ *
+ * No celular cada linha vira um cartão: a primeira coluna é o título e as outras
+ * descem com o nome da coluna ao lado. Em tabela, o valor saía cortado e os
+ * botões de ação ficavam fora da tela.
  */
 export function DataTable<T>({
   columns,
@@ -66,8 +78,8 @@ export function DataTable<T>({
 
   return (
     <div className="overflow-hidden rounded-xl border bg-card shadow-card" data-loading={loading || undefined}>
-      <Table>
-        <TableHeader>
+      <Table className="max-sm:block">
+        <TableHeader className="max-sm:hidden">
           <TableRow className="hover:bg-transparent">
             {/*
               A chave é a POSIÇÃO, e não o texto do cabeçalho.
@@ -88,15 +100,19 @@ export function DataTable<T>({
           </TableRow>
         </TableHeader>
 
-        <TableBody>
+        <TableBody className="max-sm:block">
           {rows.map((linha) => (
             <TableRow
               key={rowKey(linha)}
               onClick={onRowClick ? () => onRowClick(linha) : undefined}
-              className={onRowClick ? "cursor-pointer" : undefined}
+              className={cn("max-sm:block max-sm:px-3 max-sm:py-2.5", onRowClick && "cursor-pointer")}
             >
               {columns.map((coluna, indice) => (
-                <TableCell key={indice} className={coluna.className}>
+                <TableCell
+                  key={indice}
+                  data-label={coluna.header}
+                  className={cn(coluna.className, indice === 0 ? TITULO_NO_CELULAR : LINHA_NO_CELULAR)}
+                >
                   {coluna.render(linha)}
                 </TableCell>
               ))}

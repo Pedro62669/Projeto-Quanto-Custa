@@ -1,8 +1,10 @@
 "use client";
 
 import { useShallow } from "zustand/react/shallow";
+import { HANDLE_NAME, RIVET_NAME } from "@/lib/box-scene";
 import { Boxes, Plus, Trash2 } from "lucide-react";
 
+import { AmostraDeCor } from "@/components/calculator/AmostraDeCor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -27,8 +29,8 @@ import type { ComponentInput, CradleType, Material } from "@/lib/pricing/types";
 
 /** A ferragem da cesta, com as quantidades por caixa do documento 3.8.1.10. */
 const FERRAGEM_DA_CESTA = [
-  { rotulo: "Alça", nome: /al[cç]a/i, quantidade: 2 },
-  { rotulo: "Rebite", nome: /rebite/i, quantidade: 4 },
+  { rotulo: "Alça", nome: HANDLE_NAME, quantidade: 2 },
+  { rotulo: "Rebite", nome: RIVET_NAME, quantidade: 4 },
 ] as const;
 
 /**
@@ -314,7 +316,7 @@ function LinhaDeMaterial({
           <SelectContent>
             {elegiveis.map((m) => (
               <SelectItem key={m.id} value={String(m.id)}>
-                {m.name}
+                <AmostraDeCor material={m} />
               </SelectItem>
             ))}
           </SelectContent>

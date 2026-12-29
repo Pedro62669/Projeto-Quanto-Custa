@@ -18,9 +18,10 @@ import {
 
 import { BaixarDesenho } from "@/components/calculator/BaixarDesenho";
 import { ErrorState } from "@/components/data/states";
+import { DesenhoDaPlaca } from "@/components/producao/DesenhoDaPlaca";
 import { PlanoDeCorte } from "@/components/producao/PlanoDeCorte";
 import { useApi } from "@/hooks/useApi";
-import { api, type CutPiece } from "@/lib/api";
+import { api, type CutPiece, type ExtraCutPiece } from "@/lib/api";
 import type { QuoteSpecification } from "@/lib/pricing/types";
 import { formatarData } from "@/lib/rotulos";
 
@@ -53,6 +54,8 @@ export default function FichaTecnicaPage() {
   }
 
   const f = ficha.data;
+  const desenhos = f.cut_template.drawings ?? [];
+  const comEspessura = desenhos.some((d) => d.thickness_mm > 0);
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 print:max-w-none">
@@ -126,6 +129,14 @@ export default function FichaTecnicaPage() {
           />
         )}
 
+        <TabelaDePecas
+          titulo="Outros itens"
+          pecas={(f.cut_template.extras ?? []).map((p) => ({
+            ...p,
+            name: `${p.group}: ${p.name}${p.material ? ` (${p.material})` : ""}`,
+          }))}
+        />
+
         {Array.isArray(f.cut_template.notes) && f.cut_template.notes.length > 0 && (
           <ul className="space-y-1 rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
             {f.cut_template.notes.map((nota) => (
@@ -134,6 +145,23 @@ export default function FichaTecnicaPage() {
           </ul>
         )}
       </section>
+
+      {desenhos.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold">Desenho do papelão</h2>
+          <p className="text-xs text-muted-foreground">
+            Linha contínua: corte. Linha tracejada: vinco ou meio corte. Medidas em milímetros
+            {comEspessura
+              ? "; em negrito, as que já têm a espessura do papelão somada."
+              : ", sem somar a espessura do papelão."}
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2 print:grid-cols-2">
+            {desenhos.map((d) => (
+              <DesenhoDaPlaca key={d.name} desenho={d} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ── A separação ──────────────────────────────────────────────────── */}
       <section className="space-y-3">
@@ -193,8 +221,8 @@ export default function FichaTecnicaPage() {
           </p>
         ))}
 
-        {f.cutting_plan.by_material.map((plano) => (
-          <PlanoDeCorte key={plano.material.id} plano={plano} />
+        {f.cutting_plan.by_material.map((plano, i) => (
+          <PlanoDeCorte key={`${plano.material.id}-${i}`} plano={plano} />
         ))}
 
         {f.cutting_plan.by_material.length === 0 &&
@@ -234,7 +262,7 @@ function Dado({ rotulo, children }: { rotulo: string; children: React.ReactNode 
   );
 }
 
-function TabelaDePecas({ titulo, pecas }: { titulo: string; pecas: CutPiece[] }) {
+function TabelaDePecas({ titulo, pecas }: { titulo: string; pecas: (CutPiece | ExtraCutPiece)[] }) {
   if (pecas.length === 0) return null;
 
   return (
@@ -256,13 +284,13 @@ function TabelaDePecas({ titulo, pecas }: { titulo: string; pecas: CutPiece[] })
               <TableRow key={`${peca.name}-${indice}`}>
                 <TableCell className="font-medium">{peca.name}</TableCell>
                 <TableCell className="text-right font-mono tabular-nums">
-                  {peca.width_mm.toFixed(1)}
+                  {peca.width_mm?.toFixed(1) ?? "—"}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">
-                  {peca.height_mm.toFixed(1)}
+                  {peca.height_mm?.toFixed(1) ?? "—"}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">
-                  {peca.quantity}
+                  {peca.quantity.toLocaleString("pt-BR")}
                 </TableCell>
               </TableRow>
             ))}

@@ -27,6 +27,12 @@ import { isOval } from "@/lib/pricing/round-box";
 import type { BoxModel } from "@/lib/pricing/types";
 
 export interface BoxViewerProps extends BoxMeshProps {
+  /**
+   * Guarda lugar para os botões de cima e os controles de baixo, para não
+   * cobrirem a peça. Na página inicial fica de fora: lá a cena tem que
+   * coincidir com o pôster.
+   */
+  comControles?: boolean;
   /** Rótulo exibido no canto (ex.: nome do material selecionado). */
   materialLabel?: string;
   className?: string;
@@ -56,6 +62,7 @@ export function BoxViewer({
   materialLabel,
   className = "",
   onPronto,
+  comControles = false,
   ...boxProps
 }: BoxViewerProps) {
   /*
@@ -243,16 +250,18 @@ export function BoxViewer({
             raio={assemblyRadiusUnits(boxProps)}
             alvoY={assemblyHeightUnits(boxProps) / 2}
             pedido={reenquadre}
+            faixas={comControles ? FAIXAS_DOS_CONTROLES : SEM_FAIXAS}
           />
 
           {/* ── Interação ──────────────────────────────────────────────── */}
-          <OrbitControls
+          <Orbita
+            raio={assemblyRadiusUnits(boxProps)}
+            faixas={comControles ? FAIXAS_DOS_CONTROLES : SEM_FAIXAS}
             makeDefault
             enablePan={false}
             enableDamping
             dampingFactor={0.08}
             minDistance={DISTANCIA_MINIMA}
-            maxDistance={DISTANCIA_MAXIMA}
             // Trava abaixo do horizonte: olhar a caixa "por baixo do chão"
             // não informa nada e desorienta o usuário.
             maxPolarAngle={Math.PI / 2.05}
@@ -284,11 +293,11 @@ export function BoxViewer({
               {/* A amostra é a cor que o cadastro guarda — a mesma que pinta a
                   peça. Ao lado do nome, confirma que o que está na tela é o
                   material escolhido, e não um padrão de fábrica. */}
-              {boxProps.colorHex && (
+              {(boxProps.colors?.base ?? boxProps.colorHex) && (
                 <span
                   aria-hidden
                   className="size-2.5 shrink-0 rounded-full ring-1 ring-foreground/15"
-                  style={{ backgroundColor: boxProps.colorHex }}
+                  style={{ backgroundColor: boxProps.colors?.base ?? boxProps.colorHex }}
                 />
               )}
               <span className="truncate">{materialLabel}</span>
@@ -327,7 +336,8 @@ export function BoxViewer({
 
         <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <Rotate3d className="size-3.5" aria-hidden />
-          Arraste para girar · Scroll para zoom
+          <span className="pointer-coarse:hidden">Arraste para girar · Scroll para zoom</span>
+          <span className="hidden pointer-coarse:inline">Arraste para girar · Pinça para zoom</span>
         </span>
       </div>
     </div>
@@ -347,6 +357,49 @@ const DISTANCIA_MAXIMA = 10;
 
 /** Folga entre a esfera envolvente e a borda do quadro. 1 = peça colada nas bordas. */
 const MARGEM_DE_QUADRO = 1.12;
+
+/** Pixels do quadro ocupados pelos botões de cima e pelos controles de baixo. */
+interface Faixas {
+  topo: number;
+  base: number;
+}
+
+const SEM_FAIXAS: Faixas = { topo: 0, base: 0 };
+const FAIXAS_DOS_CONTROLES: Faixas = { topo: 52, base: 112 };
+
+/**
+ * A que distância a esfera que envolve a peça cabe inteira no quadro.
+ *
+ * Sem teto: numa coluna estreita a caixa só cabe de longe, e o limite do zoom
+ * manual, aplicado aqui, deixava a peça saindo pelos lados.
+ */
+function distanciaDeQuadro(
+  raio: number,
+  camera: THREE.Camera,
+  { width, height }: { width: number; height: number },
+  { topo, base }: Faixas,
+): number {
+  const tangente = Math.tan(((camera as THREE.PerspectiveCamera).fov * Math.PI) / 360);
+  // Num quadro muito baixo as faixas o ocupariam inteiro: a peça fica com metade.
+  const livre = Math.max(height - topo - base, height / 2);
+
+  // O menor dos dois lados livres é o que corta a peça primeiro.
+  const campo = 2 * Math.atan((tangente * Math.min(livre, width)) / height);
+
+  return Math.max((raio / Math.sin(campo / 2)) * MARGEM_DE_QUADRO, DISTANCIA_MINIMA);
+}
+
+/** O giro e o zoom. O zoom alcança ao menos a distância do enquadramento. */
+function Orbita({
+  raio,
+  faixas,
+  ...controles
+}: { raio: number; faixas: Faixas } & React.ComponentProps<typeof OrbitControls>) {
+  const { camera, size } = useThree();
+  const quadro = distanciaDeQuadro(raio, camera, size, faixas);
+
+  return <OrbitControls {...controles} maxDistance={Math.max(DISTANCIA_MAXIMA, quadro)} />;
+}
 
 /**
  * Enquadra a peça pela esfera que a envolve.
@@ -368,11 +421,13 @@ function CameraFit({
   raio,
   alvoY,
   pedido,
+  faixas,
 }: {
   raio: number;
   alvoY: number;
   /** Contador de pedidos de "Recentralizar"; cada mudança devolve o ângulo inicial. */
   pedido: number;
+  faixas: Faixas;
 }) {
   const { camera, size, invalidate } = useThree();
 
@@ -402,22 +457,23 @@ function CameraFit({
   }, [pedido]);
 
   useEffect(() => {
-    const perspectiva = camera as THREE.PerspectiveCamera;
-
-    const fovVertical = (perspectiva.fov * Math.PI) / 180;
-    const fovHorizontal =
-      2 * Math.atan(Math.tan(fovVertical / 2) * (size.width / size.height));
-
-    // O menor dos dois campos é o que corta a peça primeiro.
-    const campo = Math.min(fovVertical, fovHorizontal);
-
-    const distancia = (raio / Math.sin(campo / 2)) * MARGEM_DE_QUADRO;
-
-    alvo.current = Math.min(Math.max(distancia, DISTANCIA_MINIMA), DISTANCIA_MAXIMA);
+    alvo.current = distanciaDeQuadro(raio, camera, size, faixas);
     // Em frameloop="demand", sem este pedido o useFrame abaixo só veria o
     // alvo novo na próxima interação do usuário.
     invalidate();
-  }, [raio, camera, size.width, size.height, invalidate, pedido]);
+  }, [raio, camera, size, faixas, invalidate, pedido]);
+
+  // O centro da peça vai para o meio da parte livre, e não do quadro inteiro.
+  useEffect(() => {
+    const perspectiva = camera as THREE.PerspectiveCamera;
+    const { width, height } = size;
+    if (faixas.base === faixas.topo) return;
+
+    perspectiva.setViewOffset(width, height, 0, (faixas.base - faixas.topo) / 2, width, height);
+    invalidate();
+
+    return () => perspectiva.clearViewOffset();
+  }, [camera, size, faixas, invalidate]);
 
   useFrame((state, delta) => {
     if (alvo.current === null) {

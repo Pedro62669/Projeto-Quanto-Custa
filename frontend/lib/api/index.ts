@@ -1,7 +1,9 @@
 import type {
+  BoxModel,
   Material,
   PricingBreakdown,
   QuoteSpecification,
+  SheetParams,
 } from "@/lib/pricing/types";
 
 import { crud, crudSimples, objectUrl, query, request, upload } from "./client";
@@ -32,6 +34,7 @@ import type {
   Transaction,
   TransactionPayload,
 } from "./types";
+import type { SheetDefaults } from "@/lib/pricing/sheet-defaults";
 
 export { ApiError, TOKEN_STORAGE_KEY, baixarArquivo, salvarArquivo, toPage } from "./client";
 export type { ListParams, Page } from "./client";
@@ -49,6 +52,8 @@ export interface PricingParameters {
     label: string;
     default_production_minutes: number;
   }>;
+  /** Como a empresa fabrica cada modelo, para a caixa nova já abrir assim. */
+  sheet_defaults: SheetDefaults;
   limits: {
     dimension_mm: { min: number; max: number };
     quantity: { min: number; max: number };
@@ -351,6 +356,16 @@ export const api = {
       }),
 
     fixed: crudSimples<FixedCost>("/admin/fixed-costs"),
+
+    /** O padrão de fabricação de um modelo. A leitura vem em `pricing.parameters`. */
+    saveSheetDefault: (model: BoxModel, params: SheetParams) =>
+      request<{ data: unknown }>(`/admin/sheet-defaults/${model}`, {
+        method: "PUT",
+        body: JSON.stringify({ params }),
+      }),
+
+    removeSheetDefault: (model: BoxModel) =>
+      request<{ message: string }>(`/admin/sheet-defaults/${model}`, { method: "DELETE" }),
 
     /** O index devolve `meta.total_mensal` junto — a soma que vira hora-empresa. */
     fixedWithTotal: () =>

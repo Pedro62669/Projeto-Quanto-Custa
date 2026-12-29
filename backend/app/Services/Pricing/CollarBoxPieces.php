@@ -146,6 +146,7 @@ final class CollarBoxPieces
         // da base. (T5 ainda cita K7, que este documento não define.)
         $pecas = LiftOffLidPieces::pieces(
             $k1, $k3, $k2, ['width' => $k1, 'depth' => $k2, 'height' => $lidHeight], $params,
+            viradasB5: 1, // Neste documento a B5 soma K14 uma vez.
         );
 
         // A bandeja do colarinho cobre a base por dentro: sem revestimento lá.

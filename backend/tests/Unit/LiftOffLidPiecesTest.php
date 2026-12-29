@@ -35,11 +35,11 @@ class LiftOffLidPiecesTest extends TestCase
         $this->assertEquals([
             'base_board' => [320.0, 270.0],
             'base_lining' => [340.0, 290.0],
-            'base_side' => [715.0, 90.0],
+            'base_side' => [730.0, 90.0],
             'base_bottom' => [200.0, 150.0],
             'lid_board' => [265.0, 215.0],
-            // T3 literal: o comprimento soma a altura da BASE, 205 + 120 + 20.
-            'lid_lining' => [345.0, 235.0],
+            // T3 corrigida: a altura é a da tampa, 205 + 60 + 20.
+            'lid_lining' => [285.0, 235.0],
             'lid_side' => [735.0, 60.0],
             'lid_top' => [205.0, 155.0],
         ], $this->medidas());
@@ -53,8 +53,23 @@ class LiftOffLidPiecesTest extends TestCase
         $this->assertEquals([700.0, 210.0], $m['base_board']);
         $this->assertEquals([720.0, 230.0], $m['base_lining']);
         $this->assertEquals([720.0, 185.0], $m['lid_board']);
-        // T3 literal: a largura entra sem o acréscimo da tampa, 410 + 300 + 20.
-        $this->assertEquals([730.0, 205.0], $m['lid_lining']);
+        // T3 corrigida: a largura também tem o acréscimo, 410 + 310 + 20.
+        $this->assertEquals([740.0, 205.0], $m['lid_lining']);
+    }
+
+    #[Test]
+    public function o_corte_3_junta_as_paredes_em_bloco(): void
+    {
+        $m = $this->medidas(['base_cut' => 3, 'lid_cut' => 3]);
+
+        // B1 e B2: 200 + 2 × 150, por 2 × 60 + 150.
+        $this->assertEquals([500.0, 270.0], $m['base_board']);
+        $this->assertEquals([520.0, 290.0], $m['base_lining']);
+        $this->assertEquals([515.0, 215.0], $m['lid_board']);
+        // T3 corrigida: a largura também tem o acréscimo, 205 + 310 + 20.
+        $this->assertEquals([535.0, 235.0], $m['lid_lining']);
+        // O revestimento de fora não depende do corte.
+        $this->assertEquals([730.0, 90.0], $m['base_side']);
     }
 
     #[Test]
@@ -91,10 +106,10 @@ class LiftOffLidPiecesTest extends TestCase
         $this->assertEquals([365.0, 90.0], $m['base_side_2']);
         $this->assertArrayNotHasKey('base_side', $m);
 
-        // T11 literal: K1 e K2 da base, sem o acréscimo da tampa.
-        $this->assertEquals([365.0, 60.0], $m['lid_side_1']);
+        // T11 literal: só o comprimento tem o acréscimo da tampa, 205 + 150 + 15.
+        $this->assertEquals([370.0, 60.0], $m['lid_side_1']);
         $this->assertArrayNotHasKey('lid_side_2', $m);
-        $this->assertEquals([350.0, 60.0], $m['lid_side_3']);
+        $this->assertEquals([355.0, 60.0], $m['lid_side_3']);
     }
 
     #[Test]

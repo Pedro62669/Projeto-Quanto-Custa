@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Services\Pricing\BookBoxPieces;
 use App\Services\Pricing\CollarBoxPieces;
 use App\Services\Pricing\ElevationPlatePieces;
 use App\Services\Pricing\FoldableBoxPieces;
@@ -56,12 +57,13 @@ enum BoxModel: string
     case Tube = 'tube';
 
     /**
-     * Caixa gaveta: a caixa luva com o FUNDO da luva fechado.
+     * Caixa gaveta: uma gaveta de papelão revestido e a caixa em volta dela,
+     * fechada atrás.
      *
-     * A gaveta só sai pela frente. São duas peças independentes, e a luva
-     * leva um painel a mais que a da caixa luva — o fundo, do tamanho da boca
-     * por onde a gaveta passa. As dimensões informadas são as INTERNAS da
-     * gaveta, como na caixa luva.
+     * É o "gaveteiro" do documento 3.8.1.8, cobrado por folha (DrawerBoxPieces).
+     * As dimensões informadas são as da gaveta. Até o motor 1.18.0 era a caixa
+     * luva com o fundo fechado, por área: o BlankCalculator ainda a conhece por
+     * causa da ficha do que foi vendido assim.
      */
     case Drawer = 'drawer';
 
@@ -323,7 +325,7 @@ enum BoxModel: string
      */
     public function isRigid(): bool
     {
-        return $this === self::RigidTelescopic || $this === self::Tube || $this === self::RigidBasket || $this->isCollar() || $this->isBook();
+        return $this === self::RigidTelescopic || $this === self::Tube || $this === self::RigidBasket || $this === self::Drawer || $this->isCollar() || $this->isBook();
     }
 
     /**
@@ -334,7 +336,7 @@ enum BoxModel: string
      */
     public function usesSheetPieces(): bool
     {
-        return in_array($this, [self::RigidTelescopic, self::RigidCollar, self::RigidNeck, self::RigidMagnet, self::Tube, self::RigidRoundCollar, self::RigidRoundNeck, self::RigidFoldable, self::RigidBasket], true);
+        return in_array($this, [self::RigidTelescopic, self::RigidCollar, self::RigidNeck, self::RigidMagnet, self::RigidBook, self::Tube, self::RigidRoundCollar, self::RigidRoundNeck, self::RigidFoldable, self::RigidBasket, self::Drawer], true);
     }
 
     /**
@@ -345,12 +347,13 @@ enum BoxModel: string
     public function sheetPieceKeys(): array
     {
         $daCaixa = match ($this) {
-            self::RigidTelescopic => LiftOffLidPieces::KEYS,
+            self::RigidTelescopic, self::Drawer => LiftOffLidPieces::KEYS,
             self::RigidCollar, self::RigidNeck => [...LiftOffLidPieces::KEYS, ...CollarBoxPieces::KEYS],
             self::Tube => RoundBoxPieces::KEYS,
             self::RigidRoundCollar, self::RigidRoundNeck => [...RoundBoxPieces::KEYS, ...RoundBoxPieces::COLLAR_KEYS],
             self::RigidFoldable => FoldableBoxPieces::KEYS,
             self::RigidBasket => LiftOffLidPieces::BASE_KEYS,
+            self::RigidBook => [...LiftOffLidPieces::BASE_KEYS, ...BookBoxPieces::KEYS],
             self::RigidMagnet => [...LiftOffLidPieces::BASE_KEYS, ...MagnetBoxPieces::KEYS],
             default => [],
         };

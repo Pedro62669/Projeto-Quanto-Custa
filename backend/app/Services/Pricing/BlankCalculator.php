@@ -85,9 +85,6 @@ final class BlankCalculator
 
     private const MM2_PER_M2 = 1_000_000.0;
 
-    /** Quanto a tampa solta passa da base, em mm: K7 do documento 3.8.1.3. */
-    private const LIFT_OFF_LID_EXTRA_MM = 5.0;
-
     /**
      * Pescoço sugerido, em fração da altura informada.
      *
@@ -250,6 +247,7 @@ final class BlankCalculator
         float $widthMm,
         float $heightMm,
         float $depthMm,
+        ?float $extraMm = null,
     ): ?array {
         if (! $model->hasSeparateLid()) {
             return null;
@@ -277,10 +275,10 @@ final class BlankCalculator
          */
         /*
          * Tampa solta: o acréscimo é o K7 do documento 3.8.1.3, 0,5 cm sobre a
-         * base, e não a folga calculada pela espessura.
+         * base quando ninguém escolhe outro, e não a folga da espessura.
          */
         if ($model === BoxModel::RigidTelescopic || $model === BoxModel::Tube) {
-            $folga = self::LIFT_OFF_LID_EXTRA_MM;
+            $folga = $extraMm ?? LiftOffLidPieces::DEFAULTS['lid_extra_mm'];
         }
 
         // A redonda pode ser oval. Na redonda quem iguala os dois eixos é o motor.
@@ -312,7 +310,7 @@ final class BlankCalculator
      * Cada eixo é resolvido de forma independente — dá para fixar só a altura
      * da tampa e deixar largura e profundidade acompanhando a base.
      *
-     * @param  array{width: ?float, depth: ?float, height: ?float}  $overrides
+     * @param  array{width: ?float, depth: ?float, height: ?float, extra?: ?float}  $overrides  `extra` é o K7.
      * @return array{width: float, depth: float, height: float}|null
      */
     public function resolveLidDimensions(
@@ -322,7 +320,7 @@ final class BlankCalculator
         float $depthMm,
         array $overrides = ['width' => null, 'depth' => null, 'height' => null],
     ): ?array {
-        $default = $this->defaultLidDimensions($model, $widthMm, $heightMm, $depthMm);
+        $default = $this->defaultLidDimensions($model, $widthMm, $heightMm, $depthMm, $overrides['extra'] ?? null);
 
         if ($default === null) {
             return null;

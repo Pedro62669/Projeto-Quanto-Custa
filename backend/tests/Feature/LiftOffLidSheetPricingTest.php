@@ -87,11 +87,11 @@ class LiftOffLidSheetPricingTest extends TestCase
         $this->assertSame(24, $linhas['lid_board']['per_sheet']);
         $this->assertEqualsWithDelta(8.22 / 12 + 8.22 / 24, $r->json('data.material_cost'), 0.0001);
 
-        // 245 × 185 rende 9 em pé e 10 girada.
-        $this->assertSame(10, $linhas['lid_lining']['per_sheet']);
-        $this->assertTrue($linhas['lid_lining']['rotated']);
+        // Forro da tampa 185 × 185: 3 × 5 = 15.
+        $this->assertSame(15, $linhas['lid_lining']['per_sheet']);
+        $this->assertFalse($linhas['lid_lining']['rotated']);
         $this->assertEqualsWithDelta(
-            6.336 * (1 / 8 + 1 / 14 + 1 / 54 + 1 / 10 + 1 / 22 + 1 / 54),
+            6.336 * (1 / 8 + 1 / 14 + 1 / 54 + 1 / 15 + 1 / 22 + 1 / 54),
             $r->json('data.wrap_cost'), 0.0001,
         );
     }
@@ -177,7 +177,8 @@ class LiftOffLidSheetPricingTest extends TestCase
         $this->assertNotSame($this->empresa->id, $alheio->tenant_id);
 
         $this->simula(['sheet_params' => ['corte' => 2]])->assertUnprocessable();
-        $this->simula(['sheet_params' => ['base_cut' => 3]])->assertUnprocessable();
+        $this->simula(['sheet_params' => ['base_cut' => 4]])->assertUnprocessable();
+        $this->simula(['sheet_params' => ['base_cut' => 3, 'lid_cut' => 3]])->assertOk();
 
         $this->simula(['sheet_params' => ['materials' => ['lid_top' => $alheio->id]]])->assertNotFound();
     }

@@ -26,6 +26,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { materiaisParaPeca, useQuoteStore } from "@/store/useQuoteStore";
 import { CustomPartsEditor } from "@/components/calculator/CustomPartsEditor";
 import { FichaPorFolha } from "@/components/calculator/FichaPorFolha";
+import { ItensDigitados } from "@/components/calculator/ItensDigitados";
 import { ListaDeMateriais } from "@/components/calculator/ListaDeMateriais";
 import {
   defaultLidDimensions,
@@ -284,6 +285,7 @@ export function DimensionForm() {
       {hasSeparateLid(spec.box_model) && <LidFields />}
       {isCollar(spec.box_model) && <ColarinhoPorFolha />}
       {spec.box_model === "rigid_magnet" && <TampaDoIma />}
+      {spec.box_model === "rigid_book" && <TampaDoLivro />}
       {spec.box_model === "rigid_foldable" && <MedidasDaDobravel />}
       {usesSheetPieces(spec.box_model) && <PlacaDeElevacao />}
 
@@ -345,6 +347,8 @@ export function DimensionForm() {
 
       {/* Depois dos materiais: é aqui que se vê quanto cada peça gasta deles. */}
       {usesSheetPieces(spec.box_model) && <FichaPorFolha />}
+
+      <ItensDigitados />
 
       {/* ── Ajustes avançados ──────────────────────────────────────────── */}
       <Accordion type="single" collapsible>
@@ -675,6 +679,56 @@ function TampaDoIma() {
   );
 }
 
+/** A capa da caixa livro: com ou sem tampa inferior, e a lombada. */
+function TampaDoLivro() {
+  const { spec, updateSpec } = useQuoteStore(
+    useShallow((s) => ({ spec: s.spec, updateSpec: s.updateSpec })),
+  );
+
+  const params = spec.sheet_params;
+  const p = resolveSheetParams(params);
+  const muda = (patch: SheetParams) => updateSpec({ sheet_params: { ...params, ...patch } });
+
+  return (
+    <section className="space-y-3 rounded-lg border border-dashed p-3">
+      <header className="flex items-center gap-2">
+        <PackageOpen className="size-4 text-brand" />
+        <h2 className="text-sm font-semibold">Tampa</h2>
+      </header>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="book-parts" className="text-xs text-muted-foreground">
+          Modelo da tampa
+        </Label>
+        <Select
+          value={String(p.book_parts)}
+          onValueChange={(v) => muda({ book_parts: v === "2" ? 2 : 3 })}
+        >
+          <SelectTrigger id="book-parts" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="2">2 partes: tampa superior e lombada</SelectItem>
+            <SelectItem value="3">3 partes: com tampa inferior</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <DimensionInput
+        id="book-spine"
+        label="Lombada"
+        value={params?.cover_spine_mm ?? spec.height_mm}
+        onChange={(v) => muda({ cover_spine_mm: v || null })}
+        min={1}
+      />
+
+      <p className="text-xs text-muted-foreground">
+        A lombada acompanha a altura da caixa e não pode passar dela.
+      </p>
+    </section>
+  );
+}
+
 /** Quanto a placa nasce menor que a caixa, para entrar nela. */
 const REDUCAO_DA_PLACA_MM = 5;
 
@@ -893,6 +947,7 @@ function LidFields() {
     spec.height_mm,
     spec.depth_mm,
     material?.thickness_mm ?? 0,
+    spec.sheet_params,
   );
 
   if (!sugerida) return null;

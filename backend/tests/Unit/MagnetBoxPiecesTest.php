@@ -30,7 +30,7 @@ class MagnetBoxPiecesTest extends TestCase
         $this->assertEquals([
             'base_board' => [320, 270],
             'base_lining' => [340, 290],
-            // B5: 2 × 200 + 2 × 150 + 2 × 15, e não 1 × 15 como na tampa solta.
+            // B5: 2 × 200 + 2 × 150 + 2 × 15.
             'base_side' => [730, 90],
             'cover_closure_board' => [215, 30],
             'cover_top_board' => [215, 156],

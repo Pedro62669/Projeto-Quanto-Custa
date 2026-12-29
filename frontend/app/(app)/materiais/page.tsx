@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus } from "lucide-react";
+import { Palette, Pencil, Plus } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
   Pagination,
   type Column,
 } from "@/components/data/DataTable";
+import { CatalogoDePapeis } from "@/components/materiais/CatalogoDePapeis";
 import { MaterialSheet } from "@/components/materiais/MaterialSheet";
 
 import { useApi } from "@/hooks/useApi";
@@ -34,6 +35,7 @@ export default function MateriaisPage() {
   const [pagina, setPagina] = useState(1);
   const [emEdicao, setEmEdicao] = useState<MaterialAdmin | null>(null);
   const [formAberto, setFormAberto] = useState(false);
+  const [catalogoAberto, setCatalogoAberto] = useState(false);
 
   // Busca NO SERVIDOR, em debounce. O índice de admin pagina, então filtrar
   // no cliente encontraria apenas dentro da página aberta — e o material que
@@ -66,7 +68,7 @@ export default function MateriaisPage() {
             aria-hidden
           />
           <div className="min-w-0">
-            <p className="truncate font-medium">{m.name}</p>
+            <p className="font-medium sm:truncate">{m.name}</p>
             <p className="text-xs text-muted-foreground">
               {ROTULO_TIPO_MATERIAL[m.type] ?? m.type}
               {m.thickness_mm ? ` · ${m.thickness_mm}mm` : ""}
@@ -147,10 +149,16 @@ export default function MateriaisPage() {
         title="Materiais"
         description="O custo daqui multiplica a área de toda caixa. Cadastre com a nota na mão: lote e frete dão o número mais fiel."
         actions={
-          <Button onClick={abrirNovo}>
-            <Plus className="size-4 text-brand-on-inverted" />
-            Novo material
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setCatalogoAberto(true)}>
+              <Palette className="size-4" />
+              Catálogo de papéis
+            </Button>
+            <Button onClick={abrirNovo}>
+              <Plus className="size-4 text-brand-on-inverted" />
+              Novo material
+            </Button>
+          </div>
         }
       />
 
@@ -197,6 +205,14 @@ export default function MateriaisPage() {
       />
 
       <Pagination page={lista.data} onChange={setPagina} />
+
+      {catalogoAberto && (
+        <CatalogoDePapeis
+          open={catalogoAberto}
+          onOpenChange={setCatalogoAberto}
+          onSaved={lista.refetch}
+        />
+      )}
 
       {/*
         `key` remonta o formulário a cada material: sem isso, abrir "editar" logo

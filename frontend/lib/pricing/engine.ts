@@ -1,8 +1,16 @@
 import { collarBoxPieces, collarHeight, collarInterior, collarMeasures, neckHeight } from "./collar-box";
 import { cradlePieces, hasCradlePieces } from "./cradle-pieces";
 import { elevationPlatePieces } from "./elevation-plate";
+import { extraConsumption } from "./extra-lines";
 import { foldableBoxPieces } from "./foldable-box";
-import { basePiecesAlone, liftOffLidPieces, WITHOUT_DEFAULT_MATERIAL } from "./lift-off-lid";
+import {
+  basePiecesAlone,
+  liftOffLidPieces,
+  resolveSheetParams,
+  WITHOUT_DEFAULT_MATERIAL,
+} from "./lift-off-lid";
+import { bookBoxPieces } from "./book-box";
+import { drawerBoxPieces } from "./drawer-box";
 import { magnetBoxPieces } from "./magnet-box";
 import {
   isOval,
@@ -29,6 +37,7 @@ import type {
   PricingBreakdown,
   PricingMode,
   QuoteSpecification,
+  SheetParams,
   SheetPiece,
   SheetPieceLine,
 } from "./types";
@@ -48,7 +57,7 @@ import type {
  *     o usuário se a API responder com uma versão diferente (motor defasado
  *     após um deploy parcial).
  */
-export const ENGINE_VERSION = "1.16.0";
+export const ENGINE_VERSION = "1.20.0";
 
 const MM2_PER_M2 = 1_000_000;
 const MM3_PER_M3 = 1_000_000_000;
@@ -112,8 +121,10 @@ export function usesSheetPieces(model: BoxModel): boolean {
   return (
     model === "rigid_telescopic" ||
     measuresBase(model) ||
+    model === "rigid_book" ||
     model === "rigid_magnet" ||
     model === "rigid_foldable" ||
+    model === "drawer" ||
     model === "rigid_basket" ||
     model === "tube"
   );
@@ -127,8 +138,6 @@ export function measuresBase(model: BoxModel): boolean {
   return isCollar(model);
 }
 
-/** Quanto a tampa solta passa da base (K7). ⚠️ Espelha LIFT_OFF_LID_EXTRA_MM. */
-const LIFT_OFF_LID_EXTRA_MM = 5;
 
 /** Modelos que têm uma tampa como peça separada. */
 export function hasSeparateLid(model: BoxModel): boolean {
@@ -286,6 +295,7 @@ export function isRigid(model: BoxModel): boolean {
   return (
     model === "rigid_telescopic" ||
     model === "tube" ||
+    model === "drawer" ||
     model === "rigid_basket" ||
     isCollar(model) ||
     isBook(model)
@@ -465,6 +475,8 @@ export interface LidOverrides {
   lid_width_mm?: number | null;
   lid_depth_mm?: number | null;
   lid_height_mm?: number | null;
+  /** De onde sai o K7, quanto a tampa passa da base. */
+  sheet_params?: SheetParams | null;
 }
 
 /**
@@ -485,6 +497,7 @@ export function defaultLidDimensions(
   heightMm: number,
   depthMm: number,
   thicknessMm = 0,
+  params?: SheetParams | null,
 ): LidDimensions | null {
   if (!hasSeparateLid(model)) return null;
 
@@ -493,10 +506,10 @@ export function defaultLidDimensions(
 
   // A tampa encaixa POR FORA da base: vence a folga de encaixe e a espessura
   // das paredes dela própria.
-  // A tampa solta é exceção: usa o acréscimo fixo do documento 3.8.1.3.
+  // A tampa solta é exceção: usa o acréscimo do documento 3.8.1.3.
   const folga =
     model === "rigid_telescopic" || model === "tube"
-      ? LIFT_OFF_LID_EXTRA_MM
+      ? resolveSheetParams(params).lid_extra_mm
       : 2 * LID_CLEARANCE_MM + 2 * thicknessMm;
 
   // Num cilindro largura e profundidade são o mesmo diâmetro; devolver
@@ -663,7 +676,14 @@ export function resolveLidDimensions(
   thicknessMm = 0,
   overrides: LidOverrides = {},
 ): LidDimensions | null {
-  const padrao = defaultLidDimensions(model, widthMm, heightMm, depthMm, thicknessMm);
+  const padrao = defaultLidDimensions(
+    model,
+    widthMm,
+    heightMm,
+    depthMm,
+    thicknessMm,
+    overrides.sheet_params,
+  );
 
   if (!padrao) return null;
 
@@ -1288,6 +1308,10 @@ export function calculatePricing({
     if (spec.box_model === "rigid_magnet") {
       // A tampa é a capa: não há peça de tampa com medidas próprias.
       pecas = magnetBoxPieces(spec.width_mm, spec.height_mm, spec.depth_mm, spec.sheet_params);
+    } else if (spec.box_model === "rigid_book") {
+      pecas = bookBoxPieces(spec.width_mm, spec.height_mm, spec.depth_mm, spec.sheet_params);
+    } else if (spec.box_model === "drawer") {
+      pecas = drawerBoxPieces(spec.width_mm, spec.height_mm, spec.depth_mm, spec.sheet_params);
     } else if (spec.box_model === "rigid_foldable") {
       pecas = foldableBoxPieces(spec.width_mm, spec.height_mm, spec.depth_mm, spec.sheet_params);
     } else if (spec.box_model === "rigid_basket") {
@@ -1543,6 +1567,15 @@ export function calculatePricing({
     cradleMinutes = cradleExtraMinutes(spec.cradle.type);
   }
 
+  // As linhas digitadas valem em qualquer modelo, inclusive no livre.
+  const extras = extraConsumption(
+    spec.extra_lines ?? [],
+    spec.extra_costs ?? {},
+    spec.quantity,
+    spec.waste_percent,
+  );
+  const extraCost = extras.cost;
+
   // ── 3. Mão de obra e operacional ──────────────────────────────────────────
   // O tempo do berço entra na jornada da peça: é trabalho real, e deixá-lo de
   // fora faria a mão de obra da caixa com nichos custar o mesmo que a de uma
@@ -1585,6 +1618,7 @@ export function calculatePricing({
     wrapCost +
     hardwareCost +
     cradleCost +
+    extraCost +
     laborCost +
     machineCost +
     energyCost;
@@ -1653,7 +1687,7 @@ export function calculatePricing({
     material_share_percent:
       unit_price > 0
         ? round(
-            ((materialCost + wrapCost + hardwareCost + cradleCost) / unit_price) * 100,
+            ((materialCost + wrapCost + hardwareCost + cradleCost + extraCost) / unit_price) * 100,
             2,
           )
         : 0,
@@ -1663,6 +1697,8 @@ export function calculatePricing({
 
     sheet_lines: sheetLines,
     cradle_lines: cradleLines,
+    extra_cost: money(extraCost),
+    extra_lines: extras.lines,
   };
 }
 

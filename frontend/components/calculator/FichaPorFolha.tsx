@@ -3,13 +3,16 @@
 import { useShallow } from "zustand/react/shallow";
 import { Plus, Scissors, Trash2 } from "lucide-react";
 
+import { PadraoDaEmpresa } from "@/components/calculator/PadraoDaEmpresa";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { AmostraDeCor } from "@/components/calculator/AmostraDeCor";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -24,6 +27,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isCollar, isMagnet } from "@/lib/pricing/engine";
 import { MAX_SIDE_PARTS, resolveSheetParams } from "@/lib/pricing/lift-off-lid";
 import { isRoundSheet } from "@/lib/pricing/round-box";
+import { hasLidExtra } from "@/lib/pricing/sheet-defaults";
 import type { CradlePieceLine, SheetParams, SheetPieceLine, SidePart } from "@/lib/pricing/types";
 import { formatCurrency } from "@/lib/rotulos";
 import { cn } from "@/lib/utils";
@@ -40,6 +44,9 @@ const GRUPOS = [
   { id: "lid", titulo: "Tampa", corte: "lid_cut", revestimento: "lid_wrap", partes: "lid_side_parts", virada: "round_lid_fold_count" },
 ] as const;
 
+/** Com a tampa digitada, quem manda é a medida dela. */
+const FOLGA_DA_TAMPA = { campo: "lid_extra_mm", rotulo: "Tampa: a mais que a base" } as const;
+
 const MARGEM_DO_COLARINHO = { campo: "collar_wrap_margin_mm", rotulo: "Colarinho" } as const;
 
 /** A caixa ímã não tem a tampa solta: as medidas dela são as da capa. */
@@ -53,6 +60,28 @@ const MARGENS_DO_IMA = [
   { campo: "cover_extra_bottom_mm", rotulo: "Tampa inferior: a mais na profundidade" },
   { campo: "cover_gap_mm", rotulo: "Coifa (vão entre as partes)" },
   { campo: "cover_guard_reduction_mm", rotulo: "Guarda: a menos que a tampa" },
+] as const;
+
+const MARGENS_DO_LIVRO = [
+  { campo: "base_lining_margin_mm", rotulo: "Interno da base" },
+  { campo: "base_wrap_margin_mm", rotulo: "Externo da base" },
+  { campo: "cover_wrap_margin_mm", rotulo: "Externo da tampa" },
+  { campo: "die_cut_margin_mm", rotulo: "Corte e vinco" },
+  { campo: "cover_extra_length_mm", rotulo: "Tampa: a mais na largura" },
+  { campo: "book_extra_width_mm", rotulo: "Tampa: a mais na profundidade" },
+  { campo: "cover_gap_mm", rotulo: "Coifa (vão entre as partes)" },
+  { campo: "cover_guard_reduction_mm", rotulo: "Guarda: a menos que a tampa" },
+] as const;
+
+const MARGENS_DO_GAVETEIRO = [
+  { campo: "base_lining_margin_mm", rotulo: "Interno da gaveta" },
+  { campo: "lid_lining_margin_mm", rotulo: "Interno do gaveteiro" },
+  { campo: "base_wrap_margin_mm", rotulo: "Externo da gaveta" },
+  { campo: "lid_wrap_margin_mm", rotulo: "Externo do gaveteiro" },
+  { campo: "die_cut_margin_mm", rotulo: "Corte e vinco" },
+  { campo: "shell_extra_length_mm", rotulo: "Gaveteiro: a mais na largura" },
+  { campo: "shell_extra_width_mm", rotulo: "Gaveteiro: a mais na profundidade" },
+  { campo: "shell_extra_height_mm", rotulo: "Gaveteiro: a mais na altura" },
 ] as const;
 
 const MARGENS_DA_REDONDA = [
@@ -98,7 +127,7 @@ const MARGENS = [
  * As linhas vêm do motor. Aqui não se refaz conta nenhuma.
  */
 export function FichaPorFolha() {
-  const { params, linhas, currency, comColarinho, comIma, redonda, dobravel, cesta, updateSpec } = useQuoteStore(
+  const { params, linhas, currency, comColarinho, comIma, livro, gaveteiro, comFolga, redonda, dobravel, cesta, updateSpec } = useQuoteStore(
     useShallow((s) => ({
       params: s.spec.sheet_params,
       // O preview primeiro: a lista responde na hora ao que se muda nela.
@@ -106,6 +135,9 @@ export function FichaPorFolha() {
       currency: s.currency,
       comColarinho: isCollar(s.spec.box_model),
       comIma: isMagnet(s.spec.box_model),
+      livro: s.spec.box_model === "rigid_book",
+      gaveteiro: s.spec.box_model === "drawer",
+      comFolga: hasLidExtra(s.spec.box_model),
       redonda: isRoundSheet(s.spec.box_model),
       dobravel: s.spec.box_model === "rigid_foldable",
       cesta: s.spec.box_model === "rigid_basket",
@@ -138,20 +170,35 @@ export function FichaPorFolha() {
     </ul>
   );
 
-  const margens = cesta
+  const margensDoModelo = cesta
     ? MARGENS_DA_CESTA
     : dobravel
     ? MARGENS_DA_DOBRAVEL
     : redonda
     ? MARGENS_DA_REDONDA
+    : livro
+    ? MARGENS_DO_LIVRO
+    : gaveteiro
+    ? MARGENS_DO_GAVETEIRO
     : comIma
     ? MARGENS_DO_IMA.filter((m) => p.cover_parts >= 4 || m.campo !== "cover_extra_bottom_mm")
     : comColarinho && p.collar_type !== "acetate"
       ? [...MARGENS, MARGEM_DO_COLARINHO]
       : MARGENS;
+  const margens = comFolga ? [...margensDoModelo, FOLGA_DA_TAMPA] : margensDoModelo;
 
   // Com tampa inferior o fundo da base cola nela: não há revestimento a escolher.
-  const soLaterais = comIma && p.cover_parts !== 3;
+  const soLaterais = (comIma && p.cover_parts !== 3) || (livro && p.book_parts === 3);
+
+  const titulo = (grupo: (typeof GRUPOS)[number]) => {
+    if (gaveteiro) return grupo.id === "base" ? "Gaveta" : "Gaveteiro";
+
+    return dobravel && grupo.id === "base" ? "Laterais" : grupo.titulo;
+  };
+
+  // O gaveteiro tem corte próprio, porque o padrão dele é outro.
+  const corteDo = (grupo: (typeof GRUPOS)[number]) =>
+    gaveteiro && grupo.id === "lid" ? "shell_cut" : grupo.corte;
 
   return (
     <section className="space-y-4">
@@ -162,9 +209,9 @@ export function FichaPorFolha() {
 
       {GRUPOS.filter((grupo) => !cesta || grupo.id === "base").map((grupo) => (
         <div key={grupo.id} className="space-y-3 rounded-lg border p-3">
-          <h3 className="text-xs font-semibold">{dobravel && grupo.id === "base" ? "Laterais" : grupo.titulo}</h3>
+          <h3 className="text-xs font-semibold">{titulo(grupo)}</h3>
 
-          {/* Na caixa ímã a tampa é uma capa de painéis: nada disto se aplica. */}
+          {/* Na ímã e no livro a tampa é uma capa de painéis: nada disto se aplica. */}
           {redonda && (
             <Escolha
               rotulo="Virada do revestimento da lateral"
@@ -189,16 +236,17 @@ export function FichaPorFolha() {
             />
           )}
 
-          {!redonda && !dobravel && !(comIma && grupo.id === "lid") && (
+          {!redonda && !dobravel && !((comIma || livro) && grupo.id === "lid") && (
             <>
               <Escolha
                 rotulo="Corte do papelão"
-                valor={String(p[grupo.corte])}
+                valor={String(p[corteDo(grupo)])}
                 opcoes={[
-                  { valor: "1", texto: "Em cruz" },
-                  { valor: "2", texto: "Laterais em tira" },
+                  { valor: "1", texto: "1 · Cruz" },
+                  { valor: "2", texto: "2 · Tira" },
+                  { valor: "3", texto: "3 · Bloco" },
                 ]}
-                onChange={(v) => muda({ [grupo.corte]: Number(v) })}
+                onChange={(v) => muda({ [corteDo(grupo)]: Number(v) })}
               />
 
               {!soLaterais && (
@@ -208,7 +256,7 @@ export function FichaPorFolha() {
                   opcoes={[
                     {
                       valor: "split",
-                      texto: grupo.id === "base" ? "Lateral e fundo" : "Lateral e topo",
+                      texto: grupo.id === "base" || gaveteiro ? "Lateral e fundo" : "Lateral e topo",
                     },
                     { valor: "single", texto: "Peça única" },
                   ]}
@@ -268,6 +316,22 @@ export function FichaPorFolha() {
         </div>
       )}
 
+      {!redonda && !dobravel && (
+        <Label htmlFor="compensa" className="flex items-start gap-2.5 text-xs font-normal">
+          <Checkbox
+            id="compensa"
+            checked={p.thickness_compensation === 1}
+            onCheckedChange={(v) => muda({ thickness_compensation: v === true ? 1 : 0 })}
+          />
+          <span className="space-y-0.5">
+            <span className="block">Somar a espessura do papelão nos desenhos</span>
+            <span className="block text-muted-foreground">
+              Só na ficha técnica de produção. Não muda o preço.
+            </span>
+          </span>
+        </Label>
+      )}
+
       <Accordion type="single" collapsible>
         <AccordionItem value="margens" className="border-b-0">
           <AccordionTrigger className="py-2 text-sm">Margens (mm)</AccordionTrigger>
@@ -295,6 +359,8 @@ export function FichaPorFolha() {
           </AccordionContent>
         </AccordionItem>
       </Accordion>
+
+      <PadraoDaEmpresa />
     </section>
   );
 }
@@ -505,7 +571,7 @@ function LinhaDaPeca({
           </SelectItem>
           {elegiveis.map((m) => (
             <SelectItem key={m.id} value={String(m.id)}>
-              {m.name}
+              <AmostraDeCor material={m} />
             </SelectItem>
           ))}
           <SelectItem value={SEM_PECA}>Sem esta peça</SelectItem>

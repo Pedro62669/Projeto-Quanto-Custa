@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Layers, Plus, TriangleAlert, Trash2 } from "lucide-react";
 
+import { AmostraDeCor } from "@/components/calculator/AmostraDeCor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -341,7 +342,7 @@ function PartCard({
             <SelectContent>
               {elegiveis.map((material) => (
                 <SelectItem key={material.id} value={String(material.id)}>
-                  {material.name}
+                  <AmostraDeCor material={material} />
                 </SelectItem>
               ))}
             </SelectContent>

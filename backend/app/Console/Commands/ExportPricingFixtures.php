@@ -65,6 +65,8 @@ class ExportPricingFixtures extends Command
                 customParts: $scenario['customParts'],
                 sheetParams: $scenario['sheetParams'],
                 pieceCosts: $scenario['pieceCosts'],
+                extraLines: $scenario['extraLines'],
+                extraCosts: $scenario['extraCosts'],
             );
 
             $cases[] = [
@@ -119,6 +121,9 @@ class ExportPricingFixtures extends Command
                     // Modelos por folha. Objeto, para o vazio não virar lista.
                     'sheet_params' => (object) $scenario['sheetParams'],
                     'piece_costs' => (object) $scenario['pieceCosts'],
+
+                    'extra_lines' => $scenario['extraLines'],
+                    'extra_costs' => (object) $scenario['extraCosts'],
                 ],
                 'expected' => $engine->calculate($input)->toArray(),
             ];
@@ -210,6 +215,10 @@ class ExportPricingFixtures extends Command
             // vazio = padrões do documento e materiais sem medida de folha.
             'sheetParams' => $o['sheetParams'] ?? [],
             'pieceCosts' => $o['pieceCosts'] ?? [],
+
+            // vazio = nenhuma linha digitada.
+            'extraLines' => $o['extraLines'] ?? [],
+            'extraCosts' => $o['extraCosts'] ?? [],
         ];
 
         /** Uma peça do modelo livre, já normalizada como a API a entrega. */
@@ -292,6 +301,9 @@ class ExportPricingFixtures extends Command
             ...$o,
         ]);
 
+        /** Livro do documento, com as mesmas medidas da ímã. */
+        $livro = fn (array $params = [], array $o = []) => $ima($params, ['boxModel' => BoxModel::RigidBook, ...$o]);
+
         /** Redonda do documento, com diâmetros desiguais para a oval. */
         $redonda = fn (array $params = [], array $o = []) => $base([
             'boxModel' => BoxModel::Tube,
@@ -338,6 +350,9 @@ class ExportPricingFixtures extends Command
             ...$o,
         ]);
 
+        /** Gaveteiro do documento, com lados desiguais e frações. */
+        $gaveteiro = fn (array $params = [], array $o = []) => $cesta($params, ['boxModel' => BoxModel::Drawer, ...$o]);
+
         $placa = array_fill_keys(['plate_board'], $papelao) + ['plate_wrap' => $papel];
 
         /** Berço desenhado: um retângulo e um círculo, com medidas quebradas. */
@@ -358,7 +373,69 @@ class ExportPricingFixtures extends Command
             $tipo, costPerUnit: 5.00, heightRatio: $altura, layout: $desenho($layout), pieceCosts: $custos ?? $doBerco,
         );
 
+        /** Uma linha digitada; o id é a posição dela na lista. */
+        $digitada = fn (string $id, array $o = []): array => [
+            'id' => $id, 'group' => 'other', 'kind' => 'other', 'name' => "Item {$id}",
+            'length_mm' => null, 'width_mm' => null, 'quantity' => 1.0,
+            ...$o,
+        ];
+        $modelo = fn (string $tipo, array $o = []): array => ['model' => [
+            'type' => $tipo, 'length_mm' => 60.5, 'width_mm' => 120.0, 'height_mm' => 30.0, 'margin_mm' => 15.0, ...$o,
+        ]];
+        $extra = fn (array $o): array => [
+            'cost_per_m2' => null, 'cost_per_piece' => null, 'sheet_cost' => null,
+            'sheet_width_mm' => null, 'sheet_length_mm' => null, 'allow_rotation' => true, ...$o,
+        ];
+
+        // Todo regime de cobrança, todo modelo pronto e as linhas pela metade.
+        $digitadas = [
+            'extraLines' => [
+                $digitada('folha', ['group' => 'message', 'kind' => 'paper', 'length_mm' => 290.0, 'width_mm' => 210.0]),
+                $digitada('sem-giro', ['group' => 'lid', 'kind' => 'lamination', 'length_mm' => 300.0, 'width_mm' => 220.5, 'quantity' => 2.0]),
+                $digitada('area', ['group' => 'message', 'kind' => 'print', 'length_mm' => 290.3, 'width_mm' => 210.7, 'quantity' => 1.5]),
+                $digitada('peca', ['name' => '  ', 'quantity' => 2.0]),
+                $digitada('peca-medida', ['length_mm' => 100.0, 'width_mm' => 50.0, 'quantity' => 0.333]),
+                $digitada('envio', ['group' => 'packaging', 'length_mm' => 333.3, 'width_mm' => 210.0, 'quantity' => 0.05]),
+                $digitada('nao-cabe', ['length_mm' => 1500.0, 'width_mm' => 700.0]),
+                $digitada('sem-material', ['length_mm' => 100.0, 'width_mm' => 50.0]),
+                $digitada('sem-medida', ['length_mm' => 100.0]),
+                $digitada('m1', ['group' => 'base', ...$modelo('paper_base')]),
+                $digitada('m2', ['group' => 'base', ...$modelo('board_cut_1')]),
+                $digitada('m3', ['group' => 'plate', ...$modelo('board_cut_2')]),
+                $digitada('m4', ['group' => 'cradle', ...$modelo('lining_cut_1', ['margin_mm' => 12.5])]),
+                $digitada('m5', ['group' => 'collar', ...$modelo('lining_cut_2')]),
+                $digitada('m6', $modelo('outer_wrap', ['times_length' => 2, 'times_width' => 1, 'top_mm' => 15.0, 'bottom_mm' => 7.5])),
+                $digitada('m7', $modelo('outer_wrap')),
+                $digitada('m8', $modelo('paper_base', ['height_mm' => null])),
+            ],
+            'extraCosts' => [
+                'folha' => $extra($papel),
+                'sem-giro' => $extra($folha(11.90, 660.0, 960.0, false)),
+                'area' => $extra(['cost_per_m2' => 7.35]),
+                'peca' => $extra(['cost_per_piece' => 0.85]),
+                'peca-medida' => $extra(['cost_per_piece' => 1.27]),
+                'envio' => $extra(['cost_per_piece' => 4.10, 'sheet_cost' => 4.10, 'sheet_width_mm' => 600.0, 'sheet_length_mm' => 1000.0]),
+                'nao-cabe' => $extra($papel),
+                'sem-material' => null,
+                'sem-medida' => $extra($papel),
+                'm1' => $extra($papel), 'm2' => $extra($papelao), 'm3' => $extra($papelao),
+                'm4' => $extra($papel), 'm5' => $extra($papel), 'm6' => $extra($papel),
+                'm7' => $extra($papel), 'm8' => $extra($papel),
+            ],
+        ];
+
         $scenarios = [
+            /* Linhas digitadas: valem em qualquer modelo. */
+            'digitadas-por-folha' => $solta($digitadas),
+            'digitadas-em-caixa-de-envio' => $base([...$digitadas, 'quantity' => 137, 'wastePercent' => 17.5]),
+            'digitadas-no-modelo-livre' => $base([
+                ...$digitadas, 'boxModel' => BoxModel::Free,
+                'customParts' => [$peca('structure', 3.20, 12.0, 300.0, 200.0, 1)],
+            ]),
+            'digitadas-com-rateio-e-imposto' => $solta([
+                ...$digitadas, 'settings' => ['overhead_percent' => 12.0, 'tax_percent' => 8.0], 'cradle' => $bercoDesenhado(),
+            ]),
+
             /* Berço desenhado, peça a peça. */
             'berco-pecas' => $solta(['cradle' => $bercoDesenhado()]),
             'berco-pecas-base-propria-e-margens' => $solta(['cradle' => $bercoDesenhado('board_niche', [
@@ -395,6 +472,7 @@ class ExportPricingFixtures extends Command
             /* Cesta ou bandeja. */
             'cesta' => $cesta(),
             'cesta-corte-2-unico' => $cesta(['base_cut' => 2, 'base_wrap' => 'single']),
+            'cesta-corte-3' => $cesta(['base_cut' => 3, 'die_cut_margin_mm' => 2.5]),
             'cesta-acabamento-antes-do-corte' => $cesta(['base_lining_margin_mm' => 0, 'die_cut_margin_mm' => 4.5]),
             'cesta-margens' => $cesta(['base_cut' => 2, 'base_lining_margin_mm' => 12.0, 'base_wrap_margin_mm' => 18.5, 'die_cut_margin_mm' => 3.0]),
             'cesta-tira-dividida' => $cesta(['base_side_parts' => [
@@ -447,6 +525,7 @@ class ExportPricingFixtures extends Command
 
             /* Redonda e oval por folha. */
             'redonda-folha' => $redonda(),
+            'redonda-folha-folga' => $redonda(['lid_extra_mm' => 8.5]),
             'redonda-folha-dobro' => $redonda(['round_lid_fold_count' => 2, 'round_base_fold_count' => 2]),
             'oval-folha' => $redonda(['round_shape' => 'oval']),
             'oval-folha-margens' => $redonda([
@@ -461,6 +540,7 @@ class ExportPricingFixtures extends Command
             'ima-folha-4-partes' => $ima(),
             'ima-folha-3-partes' => $ima(['cover_parts' => 3]),
             'ima-folha-3-partes-unico' => $ima(['cover_parts' => 3, 'base_wrap' => 'single', 'base_cut' => 2]),
+            'ima-folha-corte-3' => $ima(['base_cut' => 3]),
             // Nas outras tampas o revestimento único não existe: é ignorado.
             'ima-folha-5-partes' => $ima(['cover_parts' => 5, 'base_wrap' => 'single']),
             'ima-folha-medidas' => $ima([
@@ -477,6 +557,39 @@ class ExportPricingFixtures extends Command
                 'hardware' => [['cost_per_piece' => 0.42, 'quantity' => 4]],
             ]),
 
+            /* Livro por folha: as duas tampas, e cada medida. */
+            'livro-folha-3-partes' => $livro(),
+            'livro-folha-2-partes' => $livro(['book_parts' => 2]),
+            'livro-folha-2-partes-unico' => $livro(['book_parts' => 2, 'base_wrap' => 'single', 'base_cut' => 3]),
+            // Com tampa inferior o revestimento único não existe: é ignorado.
+            'livro-folha-medidas' => $livro([
+                'base_wrap' => 'single', 'base_cut' => 2, 'cover_spine_mm' => 57.5,
+                'cover_extra_length_mm' => 11.0, 'book_extra_width_mm' => 7.5,
+                'cover_wrap_margin_mm' => 18.0, 'cover_gap_mm' => 6.0, 'cover_guard_reduction_mm' => 8.0,
+            ]),
+            'livro-folha-berco-placa' => $livro(['plate_reduction_mm' => 5.0], [
+                'cradle' => $this->cradle('foam', costPerUnit: 850.00),
+            ]),
+
+            /* Gaveteiro: os três cortes, os dois revestimentos e cada medida. */
+            'gaveteiro' => $gaveteiro(),
+            'gaveteiro-corte-1' => $gaveteiro(['shell_cut' => 1, 'base_cut' => 3]),
+            'gaveteiro-corte-1-margem-zero' => $gaveteiro([
+                'shell_cut' => 1, 'lid_lining_margin_mm' => 0, 'die_cut_margin_mm' => 3.5,
+            ]),
+            'gaveteiro-corte-2-unico' => $gaveteiro([
+                'shell_cut' => 2, 'base_cut' => 2, 'base_wrap' => 'single', 'lid_wrap' => 'single', 'die_cut_margin_mm' => 2.0,
+            ]),
+            'gaveteiro-corte-3-margem-zero' => $gaveteiro(['lid_lining_margin_mm' => 0, 'die_cut_margin_mm' => 3.5]),
+            'gaveteiro-medidas' => $gaveteiro([
+                'shell_extra_length_mm' => 9.5, 'shell_extra_width_mm' => 4.0, 'shell_extra_height_mm' => 6.5,
+                'base_wrap_margin_mm' => 18.0, 'lid_wrap_margin_mm' => 12.0,
+                'lid_side_parts' => [['length' => 2, 'width' => 0, 'margin' => 1], ['length' => 0, 'width' => 2, 'margin' => 1]],
+            ]),
+            'gaveteiro-berco-placa' => $gaveteiro(['plate_reduction_mm' => 5.0], [
+                'pieceCosts' => $porFolha + $placa, 'cradle' => $this->cradle('foam', costPerUnit: 850.00),
+            ]),
+
             /* Colarinho por folha: os três tipos, e cada fórmula que o documento bifurca. */
             'colarinho-folha' => $colarinho(),
             'colarinho-folha-interno-externo' => $colarinho(['collar_wrap' => 'split']),
@@ -486,6 +599,7 @@ class ExportPricingFixtures extends Command
             'colarinho-folha-corte-2' => $colarinho([
                 'collar_wrap' => 'split', 'collar_cut' => 2, 'base_cut' => 2, 'lid_cut' => 2,
             ]),
+            'colarinho-folha-corte-3' => $colarinho(['collar_type' => 'sides', 'base_cut' => 3, 'lid_cut' => 3]),
             'colarinho-folha-laterais' => $colarinho(['collar_type' => 'sides', 'collar_wrap_margin_mm' => 22.0]),
             'colarinho-folha-acetato' => $colarinho(['collar_type' => 'acetate']),
             'colarinho-folha-medidas' => $colarinho(['collar_length_mm' => 125.0, 'collar_width_mm' => 90.5]),
@@ -522,6 +636,17 @@ class ExportPricingFixtures extends Command
                 'widthMm' => 237.5, 'depthMm' => 142.7,
                 'sheetParams' => ['base_cut' => 2, 'lid_cut' => 2],
             ]),
+            'solta-corte-3' => $solta([
+                'widthMm' => 237.5, 'depthMm' => 142.7,
+                'sheetParams' => ['base_cut' => 3, 'lid_cut' => 3],
+            ]),
+            'solta-corte-3-margem-zero' => $solta([
+                'widthMm' => 237.5, 'depthMm' => 142.7,
+                'sheetParams' => [
+                    'base_cut' => 3, 'lid_cut' => 3, 'die_cut_margin_mm' => 3.5,
+                    'base_lining_margin_mm' => 0, 'lid_lining_margin_mm' => 0,
+                ],
+            ]),
             'solta-revestimento-unico' => $solta([
                 'widthMm' => 237.5, 'depthMm' => 142.7,
                 'sheetParams' => ['base_wrap' => 'single', 'lid_wrap' => 'single'],
@@ -535,6 +660,10 @@ class ExportPricingFixtures extends Command
                 'base_lining_margin_mm' => 0.0, 'lid_lining_margin_mm' => 0.0,
                 'die_cut_margin_mm' => 3.0,
             ]]),
+            'solta-folga-da-tampa' => $solta(['sheetParams' => ['lid_extra_mm' => 12.5]]),
+            'solta-folga-zero' => $solta(['sheetParams' => ['lid_extra_mm' => 0.0]]),
+            // Com a largura digitada, a folga só vale para a profundidade.
+            'solta-folga-e-tampa-manual' => $solta(['lidWidthMm' => 108.0, 'sheetParams' => ['lid_extra_mm' => 9.0]]),
             'solta-tampa-manual' => $solta(['lidWidthMm' => 108.0, 'lidHeightMm' => 25.0]),
             'solta-peca-retirada' => $solta(['pieceCosts' => [
                 ...$porFolha, 'base_lining' => null, 'lid_lining' => null,

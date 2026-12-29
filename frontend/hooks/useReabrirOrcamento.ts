@@ -247,6 +247,14 @@ export function useReabrirOrcamento(pronto: boolean): Reabertura | null {
               }
             : null,
 
+          // Material que saiu do cadastro volta vazio: a linha fica à vista,
+          // pedindo outro, e o servidor não recusa o orçamento inteiro.
+          extra_lines: (q.specification.extra_lines ?? []).map((l) => ({
+            ...l,
+            name: l.name ?? "",
+            material_id: materiais.some((m) => m.id === l.material_id) ? l.material_id : null,
+          })),
+
           /*
            * A lista volta como IDENTIDADE. Os custos que o motor consome são
            * derivados por `updateSpec` a partir do cadastro atual — reabrir uma

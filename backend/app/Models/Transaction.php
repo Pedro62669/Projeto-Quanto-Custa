@@ -101,7 +101,11 @@ class Transaction extends Model
 
         $quote = $this->quote;
 
-        $porUnidade = $quote->material_cost + $quote->wrap_cost + $quote->hardware_cost;
+        $porUnidade = $quote->material_cost + $quote->wrap_cost + $quote->hardware_cost
+            // Berço, mensagem, embalagens e outros campos também são insumo.
+            // Não têm coluna própria: vêm do retrato congelado do orçamento.
+            + (float) ($quote->pricing_snapshot['breakdown']['cradle_cost'] ?? 0)
+            + (float) ($quote->pricing_snapshot['breakdown']['extra_cost'] ?? 0);
 
         return round($porUnidade * $quote->quantity, 2);
     }

@@ -37,7 +37,7 @@ class CollarBoxPiecesTest extends TestCase
             'base_bottom' => [200, 150, 1],
             // A tampa tem a seção da base, sem o acréscimo da tampa solta.
             'lid_board' => [264, 214, 1],
-            'lid_lining' => [280, 234, 1],
+            'lid_lining' => [284, 234, 1],
             'lid_side' => [715, 62, 1],
             'lid_top' => [200, 150, 1],
             'collar_board' => [275, 225, 1],
